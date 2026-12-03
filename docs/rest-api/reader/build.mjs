@@ -14,6 +14,25 @@ const hasFlag = flag => process.argv.includes(flag);
 const stage = fs.mkdtempSync(path.join(root,'.output-'));
 const output = path.join(root,'output');
 const target = path.resolve(root,'../../dispatcher/assets/doc');
+const groupOrder = [
+  // 通用能力
+  'Natural_Language_Processing',
+  'Multimodal',
+  'Audio_Processing',
+  'Compatibility',
+  'Harness',
+  'Knowledge',
+  'File_Processing',
+  'Data_Management',
+  'Contact_Service',
+  // 专项能力
+  'ComputerVision',
+  'SpecializedDetection',
+  'Risk_Management',
+  // 行业专业能力
+  'Psychology',
+  'Forest',
+];
 const assets = path.join(stage,'assets');
 fs.mkdirSync(assets);
 fs.mkdirSync(path.join(stage,'content'));
@@ -24,8 +43,8 @@ function asset(name,content) {
   return file;
 }
 
-function shell(title, body, {script = '', css = '', extra = ''} = {}) {
-  return `<!doctype html>\n<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><link rel="stylesheet" href="${css}">${extra}</head><body>${body}${script}</body></html>\n`;
+function shell(title, body, {script, css, icon}) {
+  return `<!doctype html>\n<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><link rel="icon" type="image/png" href="${icon}"><link rel="stylesheet" href="${css}"></head><body>${body}${script}</body></html>\n`;
 }
 
 // Both destinations are generated publication directories. Mirror the completed build,
@@ -81,15 +100,19 @@ try {
   const collator=new Intl.Collator('zh-CN',{numeric:true});
   catalog.sort((a,b)=>collator.compare(a.groupTitle,b.groupTitle)||collator.compare(a.title,b.title));
   const groups=[...new Set(catalog.map(x=>x.group))].map(id=>({id,title:catalog.find(x=>x.group===id).groupTitle,count:catalog.filter(x=>x.group===id).length}));
+  const groupRanks = new Map(groupOrder.map((id, rank) => [id, rank]));
+  const rankOf = group => groupRanks.get(group.id) ?? groupOrder.length;
+  groups.sort((a, b) => rankOf(a) - rankOf(b) || collator.compare(a.title, b.title));
   const data={project:{title:project.title || project.name,version:project.version,url:project.url},groups,entries:catalog};
   const catalogFile=asset('catalog.js',`window.CubeApiCatalog=${serialize(data)};\n`);
   const searchFile=asset('search.js',fs.readFileSync(path.join(reader,'search.js'),'utf8'));
   const appFile=asset('app.js',fs.readFileSync(path.join(reader,'app.js'),'utf8'));
   const cssFile=asset('reader.css',fs.readFileSync(path.join(reader,'reader.css'),'utf8'));
+  const iconFile=asset('favicon.png',fs.readFileSync(path.join(reader,'favicon.png')));
   const layout=fs.readFileSync(path.join(reader,'shell.html'),'utf8').replaceAll('__TITLE__',escape(data.project.title));
-  fs.writeFileSync(path.join(stage,'index.html'),shell(data.project.title,layout,{css:cssFile,script:`<script src="${catalogFile}"></script><script src="${searchFile}"></script><script src="${appFile}"></script>`}));
+  fs.writeFileSync(path.join(stage,'index.html'),shell(data.project.title,layout,{css:cssFile,icon:iconFile,script:`<script src="${catalogFile}"></script><script src="${searchFile}"></script><script src="${appFile}"></script>`}));
   const printed=[...grouped.values()].map(versions=>renderArticle(versions[0],{printable:true}).html).join('\n');
-  fs.writeFileSync(path.join(stage,'print.html'),shell('完整打印 · '+data.project.title,`<nav class="print-toolbar"><a href="index.html">返回接口文档</a><button type="button" id="print-button">打印 / 保存 PDF</button></nav><main class="print-main"><h1>${escape(data.project.title)}</h1><p>${catalog.length} 个接口 · v${escape(project.version)}</p>${printed}</main>`,{css:cssFile,script:'<script src="assets/print.js"></script>'}));
+  fs.writeFileSync(path.join(stage,'print.html'),shell('完整打印 · '+data.project.title,`<nav class="print-toolbar"><a href="index.html">返回接口文档</a><button type="button" id="print-button">打印 / 保存 PDF</button></nav><main class="print-main"><h1>${escape(data.project.title)}</h1><p>${catalog.length} 个接口 · v${escape(project.version)}</p>${printed}</main>`,{css:cssFile,icon:iconFile,script:'<script src="assets/print.js"></script>'}));
   fs.writeFileSync(path.join(assets,'print.js'),"document.getElementById('print-button').addEventListener('click',()=>window.print());\n");
   const examples=entries.reduce((n,x)=>n+examplesOf(x).length,0);
   publish(output);

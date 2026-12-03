@@ -12,18 +12,10 @@
  * @apiDescription 将业务编号等字符串批量生成为条形码文件，可附带上部或下部文字。<code>list[].data</code> 使用字符串，保留编号中的前导零。
  *                 <p>单独生成条码时省略 <code>merge</code>；需要打印时设置 <code>merge=true</code>，配合 <code>paper</code>、<code>layout</code> 与 <code>size</code> 生成合并 PDF。此时只返回合并后的文件，<code>amount</code> 为输出文件数。使用返回的文件标签下载或预览。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {Array} list 待生成条形码数据列表。
- * @apiBody {String} list.data 指定条形码数据内容。
- * @apiBody {String} [list.header] 指定条形码图像上部文字描述。
- * @apiBody {String} [list.footer] 指定条形码图像下部文字描述。
- * @apiBody {String} [paper] 指定打印纸张规格。建议值：<code>A4</code> 。
- * @apiBody {Boolean} [merge] 是否将生成的条形码图像合并到一个 PDF 文件中。如果该参数设置为<code>true</code>，则仅返回合并后的 PDF 文件。
- * @apiBody {String} [layout] 条码排列布局形式。默认值：<code>tile</code> 平铺形式。支持 <code>tile</code> 和 <code>single</code>。
- * @apiBody {String} [size] 条码容器大小。默认值：<code>small</code>。支持4种大小：<code>small</code>、<code>normal</code>、<code>large</code>和<code>ultra</code>。
- * 
- * @apiParamExample {json} 生成单个条形码示例
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/cv/barcode/make/{token}
+ *
+ * @apiExample {json} 生成单个条形码示例
  *     {
  *         "list": [{
  *             "data": "532201608101",
@@ -51,11 +43,21 @@
  *         }]
  *     }
  *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {Array} list 待生成条形码数据列表。
+ * @apiBody {String} list.data 指定条形码数据内容。
+ * @apiBody {String} [list.header] 指定条形码图像上部文字描述。
+ * @apiBody {String} [list.footer] 指定条形码图像下部文字描述。
+ * @apiBody {String} [paper] 指定打印纸张规格。建议值：<code>A4</code> 。
+ * @apiBody {Boolean} [merge] 是否将生成的条形码图像合并到一个 PDF 文件中。如果该参数设置为<code>true</code>，则仅返回合并后的 PDF 文件。
+ * @apiBody {String} [layout] 条码排列布局形式。默认值：<code>tile</code> 平铺形式。支持 <code>tile</code> 和 <code>single</code>。
+ * @apiBody {String} [size] 条码容器大小。默认值：<code>small</code>。支持4种大小：<code>small</code>、<code>normal</code>、<code>large</code>和<code>ultra</code>。
+ *
  * @apiSuccess {Number} amount 成功生成文件的数量。
  * @apiSuccess {Array} list 生成的条形码文件列表。
- * 
- * @apiSuccessExample {json} 生成条形码文件应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 生成条形码文件应答示例（HTTP 200）
  *     {
  *         "amount": 1,
  *         "list": [{
@@ -76,19 +78,6 @@
  *         }]
  *     }
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/cv/barcode/make/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "list": [
- *             {
- *                 "data": "532201608101",
- *                 "header": "启航一中",
- *                 "footer": "高200101    张伟"
- *             }
- *         ]
- *     }
  */
 
 
@@ -101,18 +90,21 @@
  * @apiDescription 识别图片中的条形码并解码内容。先上传图片取得文件码，再按请求字段提交；支持 JPEG、PNG、BMP，单次最多 10 张。
  *                 <p>按返回列表关联输入文件并读取识别内容。一张图片可包含多个条码，应用应遍历识别结果；未识别出条码时按空结果展示，必要时换用更清晰、无遮挡的图片。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {Array} list 文件码列表。
- * 
- * @apiParamExample {json} 请求示例
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/cv/barcode/detect/{token}
+ *
+ * @apiExample {json} 检测并解码两张图片中的条形码
  *     {
  *         "list": [
  *             "GrzovpqsuCvCHatmTRmoPMvlSKqyfJCpkcFvKVcbcLxIWOevIfLLVxRmvwGwgxFW",
  *             "ssrruxWMYphCHatmTRmoPMvlSKqyfJCnQEdpwpqdizfykWmzmNHDDVVIVCOyKxNg"
  *         ]
  *     }
- * 
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {Array} list 文件码列表。
+ *
  * @apiSuccess {Array} result 检测解码结果列表。
  * @apiSuccess {Object} result.file 文件标签数据。
  * @apiSuccess {Number} result.file.id 文件标签 ID。
@@ -143,9 +135,8 @@
  * @apiSuccess {Number} result.barcodes.timestamp 该条形码检测解码时的时间戳。
  * @apiSuccess {Number} result.timestamp 该文件检测解码时的时间戳。
  * @apiSuccess {Number} elapsed 本次检测及解码耗时，单位：毫秒。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "result": [
  *             {
@@ -208,8 +199,7 @@
  * @apiError 403 参数格式错误。
  * @apiError 404 未找到指定文件的数据。
  *
- * @apiSuccessExample {json} 图片未检测出条形码
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 图片未检测出条形码（HTTP 200）
  *     {
  *         "result": [
  *             {
@@ -235,14 +225,4 @@
  *         ]
  *     }
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/cv/barcode/detect/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "list": [
- *             "GrzovpqsuCvCHatmTRmoPMvlSKqyfJCpkcFvKVcbcLxIWOevIfLLVxRmvwGwgxFW",
- *             "ssrruxWMYphCHatmTRmoPMvlSKqyfJCnQEdpwpqdizfykWmzmNHDDVVIVCOyKxNg"
- *         ]
- *     }
  */

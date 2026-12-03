@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Forest plugin contract, file isolation and existing SPI compatibility. */
 public final class ForestPluginTest {
@@ -29,6 +30,18 @@ public final class ForestPluginTest {
         return new JSONObject().put("response", "No trees").put("thought", "").put("performance", new JSONObject())
                 .put("resultPayload", new JSONObject().put("width", 100).put("height", 80).put("count", 0).put("refs", new JSONArray()));
     }
+    private static JSONObject segmentResult() {
+        JSONArray ring = new JSONArray().put(new JSONArray().put(10).put(10))
+                .put(new JSONArray().put(30).put(10)).put(new JSONArray().put(30).put(20))
+                .put(new JSONArray().put(10).put(10));
+        JSONObject polygon = new JSONObject().put("exterior", ring).put("holes", new JSONArray());
+        JSONObject box = new JSONObject().put("x1", 10).put("y1", 10).put("x2", 30).put("y2", 20);
+        JSONObject reference = new JSONObject().put("content", "tree").put("points", new JSONArray())
+                .put("boxes", new JSONArray().put(box)).put("polygons", new JSONArray().put(polygon));
+        JSONObject result = result();
+        result.getJSONObject("resultPayload").put("count", 1).put("refs", new JSONArray().put(reference));
+        return result;
+    }
     public static void main(String[] args) throws Exception {
         File image = Files.createTempFile("forest-plugin-", ".png").toFile();
         try {
@@ -36,6 +49,8 @@ public final class ForestPluginTest {
             String code = String.join("", Collections.nCopies(64, "a"));
             FileLabel label = new FileLabel("test", code, 123L, image);
             AuthToken token = new AuthToken("token", "test", "app", 123L, 0L, Long.MAX_VALUE, false);
+            AtomicReference<JSONObject> segmentResponse = new AtomicReference<>(segmentResult());
+            AtomicReference<JSONObject> segmentOption = new AtomicReference<>();
             AIGCHost host = (AIGCHost) Proxy.newProxyInstance(AIGCHost.class.getClassLoader(), new Class<?>[]{AIGCHost.class},
                     (proxy, method, values) -> {
                         switch (method.getName()) {
@@ -50,9 +65,16 @@ public final class ForestPluginTest {
                                 check(ForestConfig.UNIT.equals(values[0]), "exact plugin unit");
                                 JSONObject input = (JSONObject) values[1];
                                 check(input.getJSONArray("files").getJSONObject(0).getLong("ownerId") == 123L, "authorized label forwarded");
-                                check(!input.getJSONObject("option").getBoolean("wait"), "model calls fail fast on contention");
-                                check("detection".equals(input.getJSONObject("option").getString("action")), "explicit detection action");
-                                return new Packet("pluginInvoke", new JSONObject().put("code", 0).put("data", result())).toDialect();
+                                JSONObject option = input.getJSONObject("option");
+                                check(!option.getBoolean("wait"), "model calls fail fast on contention");
+                                String action = option.getString("action");
+                                if ("segment".equals(action)) {
+                                    segmentOption.set(option);
+                                } else {
+                                    check("detection".equals(action), "explicit detection action");
+                                }
+                                JSONObject data = "segment".equals(action) ? segmentResponse.get() : result();
+                                return new Packet("pluginInvoke", new JSONObject().put("code", 0).put("data", data)).toDialect();
                             default: throw new UnsupportedOperationException(method.getName());
                         }
                     });
@@ -61,6 +83,17 @@ public final class ForestPluginTest {
             JSONObject request = new JSONObject().put("fileCode", code);
             long modified = image.lastModified(), length = image.length();
             check(detection.detect(token, request).getJSONObject("resultPayload").getInt("count") == 0, "empty result is successful");
+            check(detection.segment(token, request, 1000).getJSONObject("resultPayload").getInt("count") == 1,
+                    "valid segment result is successful");
+            check(!segmentOption.get().has("score_threshold") && "tile".equals(segmentOption.get().getString("mode")),
+                    "segment retains its own default threshold and uses tile mode");
+            detection.segment(token, new JSONObject().put("fileCode", code).put("scoreThreshold", 0.25), 1000);
+            check(segmentOption.get().getDouble("score_threshold") == 0.25, "explicit segmentation threshold forwarded");
+            JSONObject broken = segmentResult();
+            broken.getJSONObject("resultPayload").getJSONArray("refs").getJSONObject(0)
+                    .getJSONArray("polygons").getJSONObject(0).getJSONArray("exterior").remove(3);
+            segmentResponse.set(broken);
+            failure(502, () -> detection.segment(token, request, 1000));
             check(image.length() == length && image.lastModified() == modified, "source image not changed");
             check(!detection.capability().getBoolean("online"), "capability query works without providers");
             check(!detection.capability().getBoolean("ready")

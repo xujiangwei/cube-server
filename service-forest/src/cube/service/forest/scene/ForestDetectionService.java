@@ -35,6 +35,9 @@ import java.util.regex.Pattern;
  */
 public final class ForestDetectionService {
 
+    private static final String DETECTION = "detection";
+    private static final String SEGMENT = "segment";
+
     /**
      * Uploaded file codes are 64 alphanumeric characters.
      */
@@ -70,6 +73,14 @@ public final class ForestDetectionService {
      * budget, so whatever remains is what the plugin unit receives.</p>
      */
     public JSONObject detect(AuthToken token, JSONObject request, long timeoutMs) {
+        return analyze(token, request, timeoutMs, DETECTION);
+    }
+
+    public JSONObject segment(AuthToken token, JSONObject request, long timeoutMs) {
+        return analyze(token, request, timeoutMs, SEGMENT);
+    }
+
+    private JSONObject analyze(AuthToken token, JSONObject request, long timeoutMs, String action) {
         if (timeoutMs <= 0) {
             throw fail(AIGCStateCode.UnitError, 504, "Forest request expired in queue");
         }
@@ -80,7 +91,8 @@ public final class ForestDetectionService {
         }
         requireAllowedFields(request);
         String fileCode = requireFileCode(request);
-        double threshold = requireThreshold(request);
+        boolean segment = SEGMENT.equals(action);
+        Double threshold = segment && !request.has("scoreThreshold") ? null : requireThreshold(request);
 
         long started = System.nanoTime();
         FileLabel label = requireOwnedImage(token, fileCode);
@@ -90,8 +102,8 @@ public final class ForestDetectionService {
             throw fail(AIGCStateCode.UnitError, 504, "Image preparation timed out");
         }
 
-        JSONObject result = invoke(label, threshold, remaining);
-        validateResult(result, this.config.maxPixels);
+        JSONObject result = invoke(label, threshold, remaining, action);
+        validateResult(result, this.config.maxPixels, segment);
         return result;
     }
 
@@ -218,9 +230,11 @@ public final class ForestDetectionService {
      * Sends the prepared label to the plugin unit and unwraps a successful reply. A non-zero module
      * code keeps the business state and the matching HTTP status.
      */
-    private JSONObject invoke(FileLabel label, double threshold, long timeoutMs) {
-        JSONObject option = new JSONObject().put("action", "detection").put("mode", "tile")
-                .put("score_threshold", threshold).put("wait", false);
+    private JSONObject invoke(FileLabel label, Double threshold, long timeoutMs, String action) {
+        JSONObject option = new JSONObject().put("action", action).put("mode", "tile").put("wait", false);
+        if (threshold != null) {
+            option.put("score_threshold", threshold);
+        }
         JSONObject input = new JSONObject().put("content", "").put("history", new JSONArray())
                 .put("files", new JSONArray().put(label.toJSON()))
                 .put("option", option);
@@ -228,7 +242,7 @@ public final class ForestDetectionService {
         Packet reply = new Packet(this.host.invokePluginUnit(ForestConfig.UNIT, input, timeoutMs));
         int code = Packet.extractCode(reply);
         if (code != 0) {
-            throw fail(AIGCStateCode.parse(code), httpStatus(code), "OmniForest detection failed");
+            throw fail(AIGCStateCode.parse(code), httpStatus(code), "OmniForest " + action + " failed");
         }
         return Packet.extractDataPayload(reply);
     }
@@ -238,6 +252,10 @@ public final class ForestDetectionService {
      * reference is a tree without points, every box lies inside the frame and the box count adds up.
      */
     public static void validateResult(JSONObject result, long maxPixels) {
+        validateResult(result, maxPixels, false);
+    }
+
+    private static void validateResult(JSONObject result, long maxPixels, boolean segment) {
         try {
             requireResultEnvelope(result);
             JSONObject payload = result.getJSONObject("resultPayload");
@@ -250,9 +268,10 @@ public final class ForestDetectionService {
             if (count < 0) {
                 throw new IllegalArgumentException("Negative box count");
             }
-            requireTreeReferences(payload.getJSONArray("refs"), count, width, height);
+            requireTreeReferences(payload.getJSONArray("refs"), count, width, height, segment);
         } catch (RuntimeException e) {
-            throw fail(AIGCStateCode.UnitError, 502, "Invalid OmniForest detection result");
+            throw fail(AIGCStateCode.UnitError, 502, segment
+                    ? "Invalid OmniForest segmentation result" : "Invalid OmniForest detection result");
         }
     }
 
@@ -268,7 +287,7 @@ public final class ForestDetectionService {
     /**
      * A reference must describe one or more tree boxes and must not piggyback point prompts.
      */
-    private static void requireTreeReferences(JSONArray refs, int count, int width, int height) {
+    private static void requireTreeReferences(JSONArray refs, int count, int width, int height, boolean segment) {
         long boxes = 0;
         for (int i = 0; i < refs.length(); i++) {
             JSONObject ref = refs.getJSONObject(i);
@@ -277,9 +296,16 @@ public final class ForestDetectionService {
             }
 
             JSONArray items = ref.getJSONArray("boxes");
+            JSONArray polygons = segment ? ref.getJSONArray("polygons") : null;
+            if (polygons != null && polygons.length() != items.length()) {
+                throw new IllegalArgumentException("Polygon count does not match boxes");
+            }
             boxes += items.length();
             for (int j = 0; j < items.length(); j++) {
                 requireBox(items.getJSONObject(j), width, height);
+                if (polygons != null) {
+                    requirePolygon(polygons.getJSONObject(j), width, height);
+                }
             }
         }
         if (boxes != count) {
@@ -291,10 +317,43 @@ public final class ForestDetectionService {
      * Boxes are half-open rectangles in pixels with a positive area.
      */
     private static void requireBox(JSONObject box, int width, int height) {
-        double x1 = coordinate(box, "x1"), y1 = coordinate(box, "y1");
-        double x2 = coordinate(box, "x2"), y2 = coordinate(box, "y2");
+        double x1 = coordinate(box.get("x1")), y1 = coordinate(box.get("y1"));
+        double x2 = coordinate(box.get("x2")), y2 = coordinate(box.get("y2"));
         if (!(0 <= x1 && x1 < x2 && x2 <= width && 0 <= y1 && y1 < y2 && y2 <= height)) {
             throw new IllegalArgumentException("Box outside the frame");
+        }
+    }
+
+    private static void requirePolygon(JSONObject polygon, int width, int height) {
+        requireRing(polygon.getJSONArray("exterior"), width, height);
+        JSONArray holes = polygon.getJSONArray("holes");
+        for (int i = 0; i < holes.length(); i++) {
+            requireRing(holes.getJSONArray(i), width, height);
+        }
+    }
+
+    private static void requireRing(JSONArray ring, int width, int height) {
+        if (ring.length() < 4) {
+            throw new IllegalArgumentException("Polygon ring needs at least four positions");
+        }
+        JSONArray first = ring.getJSONArray(0);
+        double firstX = coordinate(first.get(0)), firstY = coordinate(first.get(1));
+        double previousX = firstX, previousY = firstY, twiceArea = 0;
+        for (int i = 0; i < ring.length(); i++) {
+            JSONArray point = ring.getJSONArray(i);
+            if (point.length() != 2) {
+                throw new IllegalArgumentException("Polygon position must contain x and y");
+            }
+            double x = coordinate(point.get(0)), y = coordinate(point.get(1));
+            if (x < 0 || x > width || y < 0 || y > height) {
+                throw new IllegalArgumentException("Polygon position outside the frame");
+            }
+            twiceArea += previousX * y - x * previousY;
+            previousX = x;
+            previousY = y;
+        }
+        if (firstX != previousX || firstY != previousY || twiceArea == 0) {
+            throw new IllegalArgumentException("Polygon ring must close and enclose an area");
         }
     }
 
@@ -314,10 +373,9 @@ public final class ForestDetectionService {
         return (int) number;
     }
 
-    private static double coordinate(JSONObject json, String key) {
-        Object value = json.get(key);
+    private static double coordinate(Object value) {
         if (!(value instanceof Number) || !Double.isFinite(((Number) value).doubleValue())) {
-            throw new IllegalArgumentException("Not a coordinate: " + key);
+            throw new IllegalArgumentException("Not a finite numeric coordinate");
         }
         return ((Number) value).doubleValue();
     }
@@ -327,8 +385,19 @@ public final class ForestDetectionService {
      */
     public JSONObject capability() {
         JSONObject status = this.host.getPluginUnitStatus(ForestConfig.UNIT);
+        JSONArray actions = new JSONArray().put(DETECTION);
+        JSONArray providers = status.optJSONArray("providerStatuses");
+        if (providers != null) {
+            for (int i = 0; i < providers.length(); i++) {
+                JSONArray advertised = providers.getJSONObject(i).optJSONArray("actions");
+                if (advertised != null && advertised.toList().contains(SEGMENT)) {
+                    actions.put(SEGMENT);
+                    break;
+                }
+            }
+        }
         return status.put("plugin", "OmniForest").put("unit", ForestConfig.UNIT)
-                .put("actions", new JSONArray(Arrays.asList("detection")))
+                .put("actions", actions)
                 .put("formats", new JSONArray(Arrays.asList("jpeg", "png")))
                 .put("maxFiles", 1).put("maxBytes", this.config.maxBytes).put("maxPixels", this.config.maxPixels)
                 .put("scoreThreshold", this.config.threshold).put("mode", "tile");

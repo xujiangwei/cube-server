@@ -71,7 +71,7 @@ test('initial payload is bounded and every generated file is synchronized',()=>{
 });
 
 test('publication contains only the unified reader, interface content and static printing',()=>{
-  for(const file of publishedFiles) assert(/^(?:index\.html|print\.html|assets\/[^/]+\.(?:css|js)|content\/[^/]+\.js)$/.test(file),file);
+  for(const file of publishedFiles) assert(/^(?:index\.html|print\.html|assets\/[^/]+\.(?:css|js|png)|content\/[^/]+\.js)$/.test(file),file);
   for(const page of ['index.html','print.html']) {
     const html=fs.readFileSync(path.join(output,page),'utf8');
     for(const match of html.matchAll(/(?:href|src)="([^"]+)"/g)) {

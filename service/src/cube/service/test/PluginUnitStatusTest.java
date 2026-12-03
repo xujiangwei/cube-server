@@ -81,8 +81,27 @@ public final class PluginUnitStatusTest {
         check(standard.report(ca, status(1, "ready", 1, 0)), "standard invoker ready");
         service.setupUnit(a, Collections.singletonList(capability), ca);
         check(!standard.status("OmniForest").getBoolean("ready"), "repeat setup requires a new status");
+        testActionRouting(capability, a, b);
         testStatusTransport(capability, a);
         System.out.println("PluginUnitStatusTest: " + assertions + " assertions passed");
+    }
+
+    private static void testActionRouting(AICapability capability, Contact a, Contact b) {
+        Cellet cellet = new Cellet();
+        AIGCService service = new AIGCService(cellet);
+        PluginUnitInvoker invoker = service.getPluginUnits();
+        Context detection = new Context(), segmentation = new Context();
+        service.setupUnit(a, Collections.singletonList(capability), detection);
+        service.setupUnit(b, Collections.singletonList(capability), segmentation);
+        check(invoker.report(detection, status(1, "ready", 1, 0)), "detection-only provider ready");
+        JSONObject request = new JSONObject().put("option", new JSONObject().put("action", "segment"));
+        failure(503, () -> invoker.invoke("OmniForest", request, 100));
+        JSONObject bothActions = status(1, "ready", 1, 0);
+        bothActions.getJSONArray("units").getJSONObject(0).getJSONArray("actions").put("segment");
+        check(invoker.report(segmentation, bothActions), "segmentation capability reported");
+        invoker.invoke("OmniForest", request, 100);
+        check(cellet.sent.containsKey(segmentation) && !cellet.sent.containsKey(detection),
+                "only an advertised segment provider receives the request");
     }
 
     private static void testStatusTransport(AICapability capability, Contact contact) {

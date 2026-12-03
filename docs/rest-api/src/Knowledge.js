@@ -193,7 +193,8 @@
  * @apiDefine KnowledgeBase 知识库基础参数
  * @apiBody {String} name 知识库库名。库名只能使用字母或数字。
  * @apiBody {String} displayName 知识库显示名。
- * @apiBody {String} category 知识库分类。
+ * @apiBody {String} [category] 知识库分类。省略时使用 displayName。
+ * @apiBody {String} [scope=private] 文档的可用范围。<code>private</code> 是私有范围，<code>public</code> 用于域内共享。服务也接受 <code>global</code> 作为全局范围标记。
  */
 
 
@@ -206,14 +207,16 @@
  * @apiDescription 获取当前用户的知识库分类及其信息，作为选择知识库和编辑设置的入口。
  *                 <p>从 infoList 保存实际库名 name，供导入、移除、重置与问答的 base 参数使用；displayName 仅用于展示。编辑知识库信息时保留返回的其他字段。</p>
  *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/knowledge/info/{token}
+ *
  * @apiParam {String} token 授权令牌。
  * 
  * @apiSuccess {Number} total 触点可使用的分类库总数。
  * @apiSuccess {Object[]} infoList 分类库数据列表；每项字段如下。
  * @apiUse KnowledgeFramework
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "total": 2,
  *         "infoList": [
@@ -241,8 +244,6 @@
  * @apiError 401 令牌出错。
  * @apiError 403 参数出错。
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/knowledge/info/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
  */
 
 
@@ -253,23 +254,31 @@
  * @apiVersion 1.0.0
  * 
  * @apiDescription 创建知识库分类，用于将不同业务的文档分开管理和问答。
- *                 <p>name 作为后续 base 参数，只能使用字母或数字；displayName 用于界面展示。创建后仅当前用户可见，共享范围需要通过设置参数调整。</p>
+ *                 <p>name 作为后续 base 参数，只能使用字母或数字；displayName 用于界面展示。新建时默认使用私有范围。需要共享时，按部署的权限设置 scope。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/knowledge/new/{token}
+ *
+ * @apiExample {json} 创建按分类管理的独立知识库
+ *     {
+ *         "name": "standard",
+ *         "displayName": "标准库",
+ *         "category": "标准"
+ *     }
  *
  * @apiParam {String} token 授权令牌。
  * 
  * @apiUse KnowledgeBase
- * 
- * @apiParamExample {json} 请求示例
- *     {
- *        "name": "standard",
- *        "displayName": "标准库",
- *        "category": "标准"
- *    }
- * 
- * @apiUse KnowledgeFramework
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccess {Number} contactId 分类库的触点ID 。
+ * @apiSuccess {String} displayName 分类库显示名称。
+ * @apiSuccess {String} name 分类库分类名。
+ * @apiSuccess {String} [category] 分类库的分类描述。
+ * @apiSuccess {Number} unitId 分类库使用的单元 ID 。<code>0</code> 表示自动分配单元。
+ * @apiSuccess {Number} storeSize 分类库已占用的存储空间大小，单位：字节。
+ * @apiSuccess {Number} timestamp 分类库最近更新时间戳。
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "contactId": 22003303,
  *         "displayName": "标准库",
@@ -284,15 +293,6 @@
  * @apiError 401 令牌出错。
  * @apiError 403 参数出错。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/knowledge/new/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "name": "standard",
- *         "displayName": "标准库",
- *         "category": "标准"
- *     }
  */
 
 
@@ -305,19 +305,27 @@
  * @apiDescription 删除指定库名的分类知识库及其关联数据。
  *                 <p>使用框架信息返回的 name 确认目标；显示名不能代替库名。删除后不再使用原库名提交问答或文档操作。</p>
  *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/knowledge/delete/{token}
+ *
+ * @apiExample {json} 按库名删除分类知识库
+ *     {
+ *         "name": "standard"
+ *     }
+ *
  * @apiParam {String} token 授权令牌。
  * 
  * @apiBody {String} name 知识库库名。库名只能使用字母或数字。
- * 
- * @apiParamExample {json} 请求示例
- *     {
- *        "name": "standard"
- *    }
- * 
- * @apiUse KnowledgeFramework
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccess {Number} contactId 分类库的触点ID 。
+ * @apiSuccess {String} displayName 分类库显示名称。
+ * @apiSuccess {String} name 分类库分类名。
+ * @apiSuccess {String} [category] 分类库的分类描述。
+ * @apiSuccess {Number} unitId 分类库使用的单元 ID 。<code>0</code> 表示自动分配单元。
+ * @apiSuccess {Number} storeSize 分类库已占用的存储空间大小，单位：字节。
+ * @apiSuccess {Number} timestamp 分类库最近更新时间戳。
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "contactId": 22003303,
  *         "displayName": "标准库",
@@ -332,13 +340,6 @@
  * @apiError 401 令牌出错。
  * @apiError 403 参数出错。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/knowledge/delete/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "name": "standard"
- *     }
  */
 
 
@@ -351,30 +352,32 @@
  * @apiDescription 修改用户知识库的可用状态、容量上限和资料共享范围。
  *                 <p>maxSize 单位为字节；scope=private 仅自己可用，scope=public 向同域用户共享。仅提交本次需要修改的可选项，并根据应答确认设置。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {Number} contactId 指定待更新参数的用户ID 。
- * @apiBody {Number} [state] 指定用户ID的知识库状态：<code>0</code> 可用状态，<code>1</code> 只读状态，<code>2</code> 禁用状态。
- * @apiBody {Number} [maxSize] 指定用户ID的知识库可用的最大存储空间大小，单位：字节（bytes）。
- * @apiBody {String} [scope] 指定用户ID的知识库文档的使用范围：<code>private</code> 仅自己可用，<code>public</code> 域里的所有用户共享。
- * 
- * @apiParamExample {json} 更新知识库设置参数
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/knowledge/profile/{token}
+ *
+ * @apiExample {json} 更新知识库设置参数
  *     {
  *         "contactId": 22003303,
  *         "state": 0,
  *         "maxSize": 549755813888,
  *         "scope": "public"
  *     }
- * 
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {Number} contactId 指定待更新参数的用户ID 。
+ * @apiBody {Number} [state] 指定用户ID的知识库状态：<code>0</code> 可用状态，<code>1</code> 只读状态，<code>2</code> 禁用状态。
+ * @apiBody {Number} [maxSize] 指定用户ID的知识库可用的最大存储空间大小，单位：字节（bytes）。
+ * @apiBody {String} [scope] 指定用户ID的知识库文档的使用范围：<code>private</code> 仅自己可用，<code>public</code> 域里的所有用户共享。
+ *
  * @apiSuccess {Number} id 配置数据ID。
  * @apiSuccess {Number} contactId 用户ID。
  * @apiSuccess {String} domain 域名称。
  * @apiSuccess {Number} state 知识库状态。
  * @apiSuccess {Number} maxSize 知识库最大文档容量，单位：字节（bytes）。
  * @apiSuccess {String} scope 知识库文档使用范围。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "id": 1,
  *         "contactId": 22003303,
@@ -388,16 +391,6 @@
  * @apiError 401 令牌出错。
  * @apiError 403 参数出错。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/knowledge/profile/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "contactId": 22003303,
- *         "state": 0,
- *         "maxSize": 549755813888,
- *         "scope": "public"
- *     }
  */
 
 
@@ -410,17 +403,20 @@
  * @apiDescription 重新处理指定知识库中已经导入的全部文档，适用于更新文档处理结果。
  *                 <p>保存返回的 sn，调用“获取重置知识库操作进度”并传入相同 base；处理期间无需重复提交。backup 默认 true，是否关闭备份应按业务需要选择。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {String} base 指定知识库库名。
- * @apiBody {Boolean} [backup] 是否在重置前进行备份。默认值：<code>true</code> 。
- * 
- * @apiParamExample {json} 请求示例
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/knowledge/reset/{token}
+ *
+ * @apiExample {json} 提交知识库重建任务并备份数据
  *     {
  *         "base": "document",
  *         "backup": false
  *     }
+ *
+ * @apiParam {String} token 授权令牌。
  * 
+ * @apiBody {String} base 指定知识库库名。
+ * @apiBody {Boolean} [backup] 是否在重置前进行备份。默认值：<code>true</code> 。
+ *
  * @apiSuccess {Number} sn 操作序号。
  * @apiSuccess {String} progress 重置进度描述。
  *                               <p><span class="default-value">已启动：</span><code>Start</code></p>
@@ -464,9 +460,8 @@
  * @apiSuccess {String} [activatingDoc.fileLabel.directURL] 存在时返回的文件直连地址，精简表示可省略。
  * @apiSuccess {String} [activatingDoc.fileLabel.externalURL] 文件的外部来源地址。
  * @apiSuccess {Object} [activatingDoc.fileLabel.context] 业务自定义键值对象，键为字符串，值可为任意 JSON 值；无固定子字段，例如 {"scene":"inspection"}。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "sn": 327158635,
  *         "processedDocs": -1,
@@ -481,14 +476,6 @@
  * @apiError 401 令牌出错。
  * @apiError 403 参数出错。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/knowledge/reset/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "base": "document",
- *         "backup": false
- *     }
  */
 
 
@@ -500,6 +487,9 @@
  * 
  * @apiDescription 使用对应提交接口返回的操作序号 <code>sn</code> 与相同的知识库名 <code>base</code> 查询执行进度。
  *                 <p><code>stateCode=7</code> 时任务仍在处理，可间隔数秒重查；<code>0</code> 表示完成，其他值按下方状态码处理。使用 <code>processedDocs</code> 与 <code>totalDocs</code> 展示文档处理进度；不要重复提交同一操作来获取状态。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/knowledge/reset/{token}?sn=327158635&base=document
  *
  * @apiParam {String} token 授权令牌。
  * 
@@ -550,8 +540,7 @@
  * @apiSuccess {String} [activatingDoc.fileLabel.externalURL] 文件的外部来源地址。
  * @apiSuccess {Object} [activatingDoc.fileLabel.context] 业务自定义键值对象，键为字符串，值可为任意 JSON 值；无固定子字段，例如 {"scene":"inspection"}。
  *
- * @apiSuccessExample {json} 正在处理中-应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 正在处理中-应答示例（HTTP 200）
  *     {
  *         "sn": 327158635,
  *         "processedDocs": 0,
@@ -588,9 +577,8 @@
  *             "activated": false
  *         }
  *     }
- * 
- * @apiSuccessExample {json} 处理结束-应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 处理结束-应答示例（HTTP 200）
  *     {
  *         "sn": 327158635,
  *         "processedDocs": 1,
@@ -605,8 +593,6 @@
  * @apiError 401 令牌出错。
  * @apiError 403 参数出错。
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/knowledge/reset/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?sn=327158635&base=document
  */
 
 
@@ -619,28 +605,34 @@
  * @apiDescription 将已上传的文件加入指定知识库，使其内容可用于知识库问答。先上传并取得文件码，再用 fileCode 导入单个文件，或用 fileCodeList 导入多个文件；base 填写实际知识库名。
  *                 <p>单文件请求返回知识文档对象；批量请求返回操作进度，保存 <code>sn</code>，再调用相应的进度查询接口，同时提交相同的 <code>base</code>。<code>stateCode=7</code> 时继续查询，<code>0</code> 表示操作完成，其他值按异常处理。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {String} [fileCode] 指定导入文件的文件码。当仅导入一个文档时使用该参数。
- * @apiBody {Array} [fileCodeList] 指定导入文件的文件码清单。当导入多个文档时使用该参数。
- * @apiBody {String} base 知识库库名。
- * 
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/knowledge/import/{token}
  *
- * @apiParamExample {json} 导入一个文件
+ * @apiExample {json} 导入一个文件
  *     {
  *         "fileCode": "ZZwzeQjuMqAZQLQOHlHwNSelKSYrRkTzKOHKZgfxOXcJYZBzEgyFiSthFOKVmpRk",
  *         "base": "document"
  *     }
  *
- * @apiParamExample {json} 导入多个文件
+ * @apiParamExample {json} 批量导入文档并按行切分
  *     {
  *         "fileCodeList": [
  *             "ZZwzeQjuMqAZQLQOHlHwNSelKSYrRkTzKOHKZgfxOXcJYZBzEgyFiSthFOKVmpRk",
  *             "XUvHsheBTvyQusIRBQCpANdxojdHtLHgWvxhYBZAkECKgizIlpZwwZCNxbKvmCeK",
  *             "MqMElyJWzMWMhfveBDPpAaqkbJqHrwFeUGiSjmXlvpAKtizvYnkuUkalVzitKNCv"
  *         ],
- *         "base": "document"
+ *         "base": "document",
+ *         "splitter": "line"
  *     }
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {String} [fileCode] 指定导入文件的文件码。当仅导入一个文档时使用该参数。
+ * @apiBody {String[]} [fileCodeList] 批量处理所用的文件码数组。与 fileCode 二选一。
+ * @apiBody {String} [base=document] 目标知识库库名。查询批量任务进度时须使用同一库名。
+ *
+ * @apiBody {String} [splitter=auto] 文档切分方式。<code>auto</code> 为自动语义切分，<code>punctuation</code> 按标点切分，<code>line</code> 按行切分，<code>prefix</code> 保留标题作为段落前缀，<code>none</code> 不切分。
+ *
  * @apiUse KnowledgeDoc
  * @apiUse KnowledgeProgress
  * 
@@ -651,14 +643,6 @@
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/knowledge/import/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "fileCode": "ZZwzeQjuMqAZQLQOHlHwNSelKSYrRkTzKOHKZgfxOXcJYZBzEgyFiSthFOKVmpRk",
- *         "base": "document"
- *     }
  */
 
 
@@ -670,6 +654,9 @@
  * 
  * @apiDescription 使用对应提交接口返回的操作序号 <code>sn</code> 与相同的知识库名 <code>base</code> 查询执行进度。
  *                 <p><code>stateCode=7</code> 时任务仍在处理，可间隔数秒重查；<code>0</code> 表示完成，其他值按下方状态码处理。使用 <code>processedDocs</code> 与 <code>totalDocs</code> 展示文档处理进度；不要重复提交同一操作来获取状态。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/knowledge/import/{token}?sn=327158635&base=document
  *
  * @apiParam {String} token 授权令牌。
  * 
@@ -683,8 +670,6 @@
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/knowledge/import/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?sn=327158635&base=document
  */
 
 
@@ -697,14 +682,10 @@
  * @apiDescription 将指定文件对应的文档移出知识库。单个文档使用 fileCode，多个文档使用 fileCodeList，并提供相同的 base；此操作不代替源文件删除接口。
  *                 <p>单文件请求返回知识文档对象；批量请求返回操作进度，保存 <code>sn</code>，再调用相应的进度查询接口，同时提交相同的 <code>base</code>。<code>stateCode=7</code> 时继续查询，<code>0</code> 表示操作完成，其他值按异常处理。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {String} [fileCode] 指定移除文件的文件码。当仅移除一个文档时使用该参数。
- * @apiBody {Array} [fileCodeList] 指定移除文件的文件码清单。当移除多个文档时使用该参数。
- * @apiBody {String} base 知识库库名。
- * 
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/knowledge/remove/{token}
  *
- * @apiParamExample {json} 移除一个文件
+ * @apiExample {json} 移除一个文件
  *     {
  *         "fileCode": "ZZwzeQjuMqAZQLQOHlHwNSelKSYrRkTzKOHKZgfxOXcJYZBzEgyFiSthFOKVmpRk",
  *         "base": "document"
@@ -719,6 +700,13 @@
  *         ],
  *         "base": "document"
  *     }
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {String} [fileCode] 指定移除文件的文件码。当仅移除一个文档时使用该参数。
+ * @apiBody {String[]} [fileCodeList] 批量处理所用的文件码数组。与 fileCode 二选一。
+ * @apiBody {String} base 目标知识库库名。查询批量任务进度时使用同一库名。
+ *
  * @apiUse KnowledgeDoc
  * @apiUse KnowledgeProgress
  * 
@@ -729,14 +717,6 @@
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/knowledge/remove/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "fileCode": "ZZwzeQjuMqAZQLQOHlHwNSelKSYrRkTzKOHKZgfxOXcJYZBzEgyFiSthFOKVmpRk",
- *         "base": "document"
- *     }
  */
 
 
@@ -748,6 +728,9 @@
  * 
  * @apiDescription 使用对应提交接口返回的操作序号 <code>sn</code> 与相同的知识库名 <code>base</code> 查询执行进度。
  *                 <p><code>stateCode=7</code> 时任务仍在处理，可间隔数秒重查；<code>0</code> 表示完成，其他值按下方状态码处理。使用 <code>processedDocs</code> 与 <code>totalDocs</code> 展示文档处理进度；不要重复提交同一操作来获取状态。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/knowledge/remove/{token}?sn=327158635&base=document
  *
  * @apiParam {String} token 授权令牌。
  * 
@@ -761,8 +744,6 @@
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/knowledge/remove/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?sn=327158635&base=document
  */
 
 
@@ -775,17 +756,10 @@
  * @apiDescription 将一篇正文直接作为知识库文章保存，适合已有结构化文本的业务场景。
  *                 <p>提供分类、标题、正文、作者和发布日期；保存返回的文章 id，供后续激活、释放或删除使用。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {String} category 文章的分类。
- * @apiBody {String} title 文章的标题。
- * @apiBody {String} content 文章的内容。
- * @apiBody {String} author 文章原作者。
- * @apiBody {Number} year 文章发布的年份。
- * @apiBody {Number} month 文章发布的月份。
- * @apiBody {Number} date 文章发布的日期。
- * 
- * @apiParamExample {json} 新增文章
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/knowledge/article/append/{token}
+ *
+ * @apiExample {json} 新增文章
  *     {
  *         "category": "财经",
  *         "title": "非凡十年枝繁叶茂——七届南博会见证中国南亚合作硕果累累",
@@ -795,7 +769,20 @@
  *         "month": 8,
  *         "date": 21
  *     }
- * 
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {String} [base=document] 目标知识库库名。
+ * @apiBody {Number} [contactId] 文章归属的触点 ID，默认使用令牌关联的触点。
+ *
+ * @apiBody {String} category 文章的分类。
+ * @apiBody {String} title 文章的标题。
+ * @apiBody {String} content 文章的内容。
+ * @apiBody {String} author 文章原作者。
+ * @apiBody {Number} year 文章发布的年份。
+ * @apiBody {Number} month 文章发布的月份。
+ * @apiBody {Number} date 文章发布的日期。
+ *
  * @apiSuccess {Number} id 文章 ID 。
  * @apiSuccess {Number} timestamp 新增文章的时间戳。
  * @apiSuccess {String} category 文章的分类。
@@ -804,9 +791,8 @@
  * @apiSuccess {Number} year 文章发布的年份。
  * @apiSuccess {Number} month 文章发布的月份。
  * @apiSuccess {Number} date 文章发布的日期。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "id": 805692013,
  *         "category": "财经",
@@ -822,19 +808,6 @@
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/knowledge/article/append/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "category": "财经",
- *         "title": "非凡十年枝繁叶茂——七届南博会见证中国南亚合作硕果累累",
- *         "content": "8月20日，为期5天的第七届中国—南亚博览会在云南昆明落下帷幕。...",
- *         "author": "中国青年网",
- *         "year": 2023,
- *         "month": 8,
- *         "date": 21
- *     }
  */
 
 
@@ -847,23 +820,25 @@
  * @apiDescription 按文章 ID 列表删除知识库文章。
  *                 <p>提交前确认 ids，对仍需用于问答的文章应保留；返回结果用于确认本次处理的文章。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {Array} ids 待删除的文章 ID 列表。
- * 
- * @apiParamExample {json} 删除文章
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/knowledge/article/remove/{token}
+ *
+ * @apiExample {json} 删除文章
  *     {
  *         "ids": [
  *             805692013,
  *             748385181
  *         ]
  *     }
- * 
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {Array} ids 待删除的文章 ID 列表。
+ *
  * @apiSuccess {Array} ids 已删除文章的 ID 列表。
  * @apiSuccess {Number} total 删除文章总数量。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "ids": [ 805692013, 748385181 ],
  *         "total": 2
@@ -873,16 +848,6 @@
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/knowledge/article/remove/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "ids": [
- *             805692013,
- *             748385181
- *         ]
- *     }
  */
 
 
@@ -895,17 +860,23 @@
  * @apiDescription 使指定文章可用于知识库检索与问答。
  *                 <p>ids 使用新增或查询得到的文章 ID；从返回列表确认各文章的 activated 状态。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {Array} ids 待激活文章的 ID 列表。
- * 
- * @apiParamExample {json} 激活文章
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/knowledge/article/activate/{token}
+ *
+ * @apiExample {json} 将指定知识库中的文章加入检索索引
  *     {
+ *         "base": "document",
  *         "ids": [
  *             3129977303
  *         ]
  *     }
- * 
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {String} base 目标知识库库名，使用“获取知识库框架信息”返回的 name。
+ *
+ * @apiBody {Number[]} ids 待处理的文章 ID 数组。
+ *
  * @apiSuccess {Number} total 激活文章总数量。
  * @apiSuccess {Array} list 激活的文章列表。
  * @apiSuccess {Number} list.id 文章 ID 。
@@ -916,9 +887,8 @@
  * @apiSuccess {Number} list.year 文章发布的年份。
  * @apiSuccess {Number} list.month 文章发布的月份。
  * @apiSuccess {Number} list.date 文章发布的日期。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "total": 1,
  *         "list": [{
@@ -937,15 +907,6 @@
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/knowledge/article/activate/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "ids": [
- *             3129977303
- *         ]
- *     }
  */
 
 
@@ -958,17 +919,23 @@
  * @apiDescription 使指定文章退出可用于问答的资料范围。
  *                 <p>ids 使用实际文章 ID。需要恢复使用时重新激活；需要删除文章本身时调用“删除知识库文章”。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {Array} ids 需释放文章的 ID 列表。
- * 
- * @apiParamExample {json} 释放文章
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/knowledge/article/deactivate/{token}
+ *
+ * @apiExample {json} 将指定知识库中的文章移出检索索引
  *     {
+ *         "base": "document",
  *         "ids": [
  *             3129977303
  *         ]
  *     }
- * 
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {String} base 目标知识库库名，使用“获取知识库框架信息”返回的 name。
+ *
+ * @apiBody {Number[]} ids 待处理的文章 ID 数组。
+ *
  * @apiSuccess {Number} total 释放文章总数量。
  * @apiSuccess {Array} list 释放的文章列表。
  * @apiSuccess {Number} list.id 文章 ID 。
@@ -979,9 +946,8 @@
  * @apiSuccess {Number} list.year 文章发布的年份。
  * @apiSuccess {Number} list.month 文章发布的月份。
  * @apiSuccess {Number} list.date 文章发布的日期。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "total": 1,
  *         "list": [{
@@ -1000,15 +966,6 @@
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/knowledge/article/deactivate/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "ids": [
- *             3129977303
- *         ]
- *     }
  */
 
 /**
@@ -1021,20 +978,31 @@
  *                 <p>默认 <code>sync=true</code>，等待本次回答；设置 <code>sync=false</code> 可先取得进度，再用相同的 <code>channel</code> 与 <code>base</code> 查询。一次问答结束后再在同一频道提交下一问，便于关联进度与问题。</p>
  *                 <p>通过 <code>code</code> 判断任务状态：<code>7</code> 正在处理、<code>8</code> 正在生成、<code>0</code> 已完成，其他值按异常处理。完成后读取 <code>result.record.answer</code>；<code>result.sources[]</code> 提供引用来源及 <code>segment</code> 原文。<code>percent</code> 仅用于展示，可将显示值限制在 0 至 100，完成判断以 code 为准。</p>
  *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/knowledge/qa/{token}
+ *
+ * @apiExample {json} 提交知识库问答并保存原频道以便查询
+ *     {
+ *         "channel": "mnxRSaLdPuHEVaKA",
+ *         "query": "固态电池的能量密度是多少",
+ *         "sync": true
+ *     }
+ *
+ * @apiParamExample {json} 异步提问：指定知识库
+ *     {
+ *         "channel": "mnxRSaLdPuHEVaKA",
+ *         "base": "document",
+ *         "query": "产品保修期多长？",
+ *         "sync": false
+ *     }
+ *
  * @apiParam {String} token 授权令牌。
  * 
  * @apiBody {String} channel 频道码。用于隔离会话上下文。
  * @apiBody {String} query 提问内容。
  * @apiBody {Boolean} [sync] 是否同步返回结果。默认值：<code>true</code>。
  * @apiBody {String} [base] 指定参与检索的知识库分类名。不设置时使用该频道的默认知识库。
- * 
- * @apiParamExample {json} 请求示例
- *     {
- *         "channel": "mnxRSaLdPuHEVaKA",
- *         "query": "固态电池的能量密度是多少",
- *         "sync": true
- *     }
- * 
+ *
  * @apiSuccess {Number} sn 本次问答任务的序列号。
  * @apiSuccess {Object} channel 频道数据。
  * @apiSuccess {String} channel.code 频道码。
@@ -1109,16 +1077,7 @@
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  *
- * @apiParamExample {json} 异步提问：指定知识库
- *     {
- *         "channel": "mnxRSaLdPuHEVaKA",
- *         "base": "document",
- *         "query": "产品保修期多长？",
- *         "sync": false
- *     }
- *
- * @apiSuccessExample {json} 异步提交：任务已受理
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 异步提交：任务已受理（HTTP 200）
  *     {
  *         "sn": 3121624789,
  *         "channel": {
@@ -1133,8 +1092,7 @@
  *         "code": 7
  *     }
  *
- * @apiSuccessExample {json} 回答完成：含回答与引用原文
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 回答完成：含回答与引用原文（HTTP 200）
  *     {
  *         "sn": 3121624789,
  *         "channel": {
@@ -1164,15 +1122,6 @@
  *         }
  *     }
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/knowledge/qa/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "channel": "mnxRSaLdPuHEVaKA",
- *         "query": "固态电池的能量密度是多少",
- *         "sync": true
- *     }
  */
 
 /**
@@ -1183,6 +1132,9 @@
  *
  * @apiDescription 查询指定频道最近一次知识库问答，使用提交时相同的 <code>channel</code> 与 <code>base</code>。这里按频道查询，<code>sn</code> 用于识别返回的是哪次任务。
  *                 <p><code>code=7</code> 或 <code>8</code> 时继续等待，<code>0</code> 时读取 <code>result.record.answer</code>，其他值表示异常。成功的 HTTP 响应也可能包含未完成任务，必须同时检查业务状态。<code>percent</code> 仅供展示，可能超过 100，不用于判定完成。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/knowledge/qa/{token}?channel=mnxRSaLdPuHEVaKA&base=document
  *
  * @apiParam {String} token 授权令牌。
  * 
@@ -1263,8 +1215,7 @@
  * @apiError 401 Token 无效。
  * @apiError 403 未提供 <code>channel</code> 参数。
  *
- * @apiSuccessExample {json} 处理中
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 处理中（HTTP 200）
  *     {
  *         "sn": 3121624789,
  *         "channel": {
@@ -1279,8 +1230,7 @@
  *         "code": 7
  *     }
  *
- * @apiSuccessExample {json} 已完成：读取 result.record.answer
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 已完成：读取 result.record.answer（HTTP 200）
  *     {
  *         "sn": 3121624789,
  *         "channel": {
@@ -1310,8 +1260,6 @@
  *         }
  *     }
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/knowledge/qa/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?channel=mnxRSaLdPuHEVaKA&base=document
  */
 
 /**
@@ -1323,19 +1271,10 @@
  * @apiDescription 更新指定知识库的显示名、分类等信息。先从“获取知识库框架信息”取得目标 <code>info</code>，保留其识别字段与其他数据，再修改需要更新的字段并整体提交。
  *                 <p><code>contactId</code> 与 <code>name</code> 用于定位知识库，请勿使用显示名代替库名。成功响应为更新后的信息对象；用户容量、共享范围与可用状态通过“更新知识库设置参数”调整。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {Object} info 知识库信息对象。
- * @apiBody {Number} info.contactId 知识库归属的触点ID 。
- * @apiBody {String} info.name 知识库名称，与 <code>contactId</code> 一起定位知识库。
- * @apiBody {String} info.displayName 知识库显示名。
- * @apiBody {Number} info.unitId 知识库使用的模型单元 ID 。
- * @apiBody {Number} info.storeSize 知识库存储容量。
- * @apiBody {Number} info.timestamp 知识库数据时间戳。
- * @apiBody {String} [info.category] 知识库分类，为空时不返回该字段。
- * 
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/knowledge/update/{token}
  *
- * @apiParamExample {json} 请求示例
+ * @apiExample {json} 更新知识库设置
  *     {
  *         "info": {
  *             "contactId": 22003303,
@@ -1347,6 +1286,18 @@
  *             "category": "售后"
  *         }
  *     }
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {Object} info 知识库信息对象。
+ * @apiBody {Number} info.contactId 知识库归属的触点ID 。
+ * @apiBody {String} info.name 知识库名称，与 <code>contactId</code> 一起定位知识库。
+ * @apiBody {String} info.displayName 知识库显示名。
+ * @apiBody {Number} info.unitId 知识库使用的模型单元 ID 。
+ * @apiBody {Number} info.storeSize 知识库存储容量。
+ * @apiBody {Number} info.timestamp 知识库数据时间戳。
+ * @apiBody {String} [info.category] 知识库分类，为空时不返回该字段。
+ *
  * @apiSuccess {Number} contactId 知识库归属的触点ID 。
  * @apiSuccess {String} name 知识库名称。
  * @apiSuccess {String} displayName 知识库显示名。
@@ -1359,8 +1310,7 @@
  * @apiError 401 Token 无效。
  * @apiError 403 请求体解析失败，或缺少 <code>info</code> 内的必需字段。
  *
- * @apiSuccessExample {json} 更新后的知识库信息
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 更新后的知识库信息（HTTP 200）
  *     {
  *         "contactId": 22003303,
  *         "name": "document",
@@ -1371,19 +1321,4 @@
  *         "category": "售后"
  *     }
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/knowledge/update/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "info": {
- *             "contactId": 22003303,
- *             "name": "document",
- *             "displayName": "产品手册（2026）",
- *             "unitId": 1001,
- *             "storeSize": 10485760,
- *             "timestamp": 1741657060177,
- *             "category": "售后"
- *         }
- *     }
  */

@@ -36,22 +36,23 @@
  * @apiDescription 将中文文本拆分为词语数组，适合关键词预处理、检索词拆分或文本统计。提交需要处理的原文，在本次请求中读取结果。
  *                 <p>结果保留文本中的词语顺序；具体切分方式以返回数组为准，不宜将词数直接视为字符数。</p>
  *
- * @apiParam {String} token 授权令牌。
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/nlp/segmentation/{token}
  *
- * @apiBody {String} text 待分词的文本内容。
- *
- * @apiParamExample {json} 请求示例
+ * @apiExample {json} 把中文句子拆分为词语
  *     {
  *         "text": "时信魔方是一款面向开发者的实时协作开发框架"
  *     }
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {String} text 待分词的文本内容。
  *
  * @apiSuccess {Number} total 分词结果的数量。
  * @apiSuccess {String[]} result 分词结果数组。
  * @apiSuccess {Number} elapsed 分词耗时，单位：毫秒。
  *
- *
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "total": 11,
  *         "result": [
@@ -69,17 +70,11 @@
  *         ],
  *         "elapsed": 3
  *     }
+ *
  * @apiError 400 分词执行失败。
  * @apiError 401 Token 无效。
  * @apiError 403 请求体解析失败或缺少 <code>text</code> 字段。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/nlp/segmentation/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "text": "时信魔方是一款面向开发者的实时协作开发框架"
- *     }
  */
 
 
@@ -92,14 +87,17 @@
  * @apiDescription 在知识库问答数据中检索与输入语义接近的问答对，适合查找相似问题与已有回答。
  *                 <p>先确认目标知识库已有可用数据，再提交搜索条件。单次请求最长等待约 90 秒，客户端应设置足够的超时时间；没有匹配项时按空结果展示。</p>
  *
- * @apiParam {String} token 授权令牌。
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/nlp/semantic/{token}
  *
- * @apiBody {String} query 查询内容。
- *
- * @apiParamExample {json} 请求示例
+ * @apiExample {json} 提取搜索词中的语义短语
  *     {
  *         "query": "什么是固态电池"
  *     }
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {String} query 查询内容。
  *
  * @apiSuccess {String} query 回显的查询内容。
  * @apiSuccess {Object[]} result 匹配到的问答对列表。
@@ -108,8 +106,7 @@
  * @apiSuccess {String[]} result.answers 该问答对包含的答句列表。
  * @apiSuccess {Number} result.score 语义相似度得分。
  *
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "query": "什么是固态电池",
  *         "result": [
@@ -126,20 +123,12 @@
  * @apiError 401 Token 无效。
  * @apiError 403 请求体解析失败或缺少 <code>query</code> 字段。
  *
- * @apiSuccessExample {json} 没有匹配的问答对
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 没有匹配的问答对（HTTP 200）
  *     {
  *         "query": "什么是固态电池",
  *         "result": []
  *     }
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/nlp/semantic/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "query": "什么是固态电池"
- *     }
  */
 
 
@@ -152,19 +141,21 @@
  * @apiDescription 为输入文本生成简要摘要，可用于文章概览、会议内容提要或长文本阅读辅助。
  *                 <p>将完整原文放入 <code>text</code>，从本次应答的 <code>summarization</code> 字段读取摘要。该接口不提供摘要长度参数，需要明确字数或格式时可使用“文本内容生成与推理”。</p>
  *
- * @apiParam {String} token 授权令牌。
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/nlp/summarization/{token}
  *
- * @apiBody {String} text 文本内容。
- *
- * @apiParamExample {json} 请求示例
+ * @apiExample {json} 提取文章摘要
  *     {
  *         "text": "时信魔方是一款面向开发者的实时协作开发框架，旨在帮助开发者快速建立基础的实时协作能力，让开发者能够集中精力解决用户的复杂业务需求，提高用户满意度。时信魔方框架结构采用了分层设计，包括用户界面层、业务逻辑层、数据存储层和框架管理层。"
  *     }
  *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {String} text 文本内容。
+ *
  * @apiSuccess {String} summarization 文本摘要内容。
  *
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "summarization": "时信魔方是基于分层设计的实时协作开发框架"
  *     }
@@ -175,13 +166,6 @@
  * @apiError 404 任务参数不完整。
  * @apiError 406 接口拒绝请求。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/nlp/summarization/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "text": "时信魔方是一款面向开发者的实时协作开发框架，旨在帮助开发者快速建立基础的实时协作能力，让开发者能够集中精力解决用户的复杂业务需求，提高用户满意度。时信魔方框架结构采用了分层设计，包括用户界面层、业务逻辑层、数据存储层和框架管理层。"
- *     }
  */
 
 
@@ -193,36 +177,16 @@
  * 
  * @apiDescription 向指定大模型传送待推理内容或提示词。模型返回应答信息。
  *                 <p>也可使用预先提供的附件数据进行推理和内容生成：附件数据可以是文本原文或者文件，使用文件时先使用上传文件接口将文件上传，再将文件对象填写到 <code>records</code> 参数里。具体用法见下方「请求示例3」。</p>
- * 
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {String} channel 频道代码。频道代码用于识别频道，并通过该频道代码查询频道状态和异步处理时的数据。
- *                          <p>请求体同时接受 <code>code</code> 作为该字段的别名。</p>
- * @apiBody {String} content 发送给模型的对话内容。内容长度受限于所选择模型的限制，不同模型可接收的内容长度不同。长度超限时返回错误。
- * @apiBody {String} [unit] 可选参数。指定需要使用的模型名称。支持<code>Baize</code>和<code>Baize2</code> 两个模型，默认值：<code>Baize</code>。
- * @apiBody {Object} [option] 可选参数。指定模型的工作参数。
- * @apiBody {Number} [option.temperature] 控制生成内容的随机性，默认 0.3。需要较稳定的问答时使用较低值，创作和改写时可适当提高；支持范围以所选模型为准。
- * @apiBody {Number} [option.topP] 控制输出多样性，默认 0.85。通常保留默认值；调参时建议先调整 temperature，再按生成效果调整。
- * @apiBody {Number} [option.topK] 控制候选内容的范围，默认 5；需要更丰富表达时可适当增加，具体支持情况以所选模型为准。
- * @apiBody {Number} [option.repetitionPenalty] 可选参数。指定 <code>Repetition Penalty</code> 参数。默认值：<code>1.05</code>。<br/>
- *                   重复惩罚值，值越大越不会生成重复 <b>token</b> 。较高的值意味着更强的惩罚，生成的文本中将出现更少的重复。如果取值为<code>0</code>，则没有惩罚，生成的文本可能包含大量重复的内容。
- * @apiBody {Number} [option.maxNewTokens] 可选参数。指定 <code>Max New Tokens</code> 参数。默认值：<code>2048</code>。<br/>
- *                   生成的最大 <b>token</b> 数量。
- * @apiBody {String} [pattern] 可选参数。指定模型的工作模式。标准会话模式：<code>chat</code> ，知识库模式：<code>knowledge</code> 。
- * @apiBody {Number} [histories] 可选参数。自动使用服务器上记录的历史会话对话数量。设置为 <code>0</code> 表示不使用历史对轮对话。
- * @apiBody {Array} [records] 可选参数。对话的上下文记录。上下文记录作为多轮对话的历史或者作为对话附录；也可作为附件数据列表，附件数据可以是文本原文或者文件。
- * @apiBody {Boolean} [recordable] 可选参数。是否记录本次对话内容，记录的内容可用于后续多轮对话。
- * @apiBody {Boolean} [networking] 可选参数。是否进行联网搜索数据并进行推理。
- * @apiBody {Array} [categories] 可选参数。在推理时引用的匹配分类。
- * 
- * @apiUse GenerativeRecordAsAttachment
- * 
- * @apiParamExample {json} 请求示例1
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/chat/{token}
+ *
+ * @apiExample {json} 请求示例1
  *     {
  *         "channel": "dyFbWTHGuEOMaIuJ",
  *         "content": "你好"
  *     }
- * 
+ *
  * @apiParamExample {json} 请求示例2
  *     {
  *         "channel": "dyFbWTHGuEOMaIuJ",
@@ -248,7 +212,30 @@
  *             }
  *         ]
  *      }
- * 
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {String} channel 频道代码。频道代码用于识别频道，并通过该频道代码查询频道状态和异步处理时的数据。 兼容旧参数名 <code>code</code>。
+ *                          <p>请求体同时接受 <code>code</code> 作为该字段的别名。</p>
+ * @apiBody {String} content 发送给模型的对话内容。内容长度受限于所选择模型的限制，不同模型可接收的内容长度不同。长度超限时返回错误。
+ * @apiBody {String} [unit] 可选参数。指定需要使用的模型名称。支持<code>Baize</code>和<code>Baize2</code> 两个模型，默认值：<code>Baize</code>。
+ * @apiBody {Object} [option] 可选参数。指定模型的工作参数。
+ * @apiBody {Number} [option.temperature] 控制生成内容的随机性，默认 0.3。需要较稳定的问答时使用较低值，创作和改写时可适当提高；支持范围以所选模型为准。
+ * @apiBody {Number} [option.topP] 控制输出多样性，默认 0.85。通常保留默认值；调参时建议先调整 temperature，再按生成效果调整。
+ * @apiBody {Number} [option.topK] 控制候选内容的范围，默认 5；需要更丰富表达时可适当增加，具体支持情况以所选模型为准。
+ * @apiBody {Number} [option.repetitionPenalty] 可选参数。指定 <code>Repetition Penalty</code> 参数。默认值：<code>1.05</code>。<br/>
+ *                   重复惩罚值，值越大越不会生成重复 <b>token</b> 。较高的值意味着更强的惩罚，生成的文本中将出现更少的重复。如果取值为<code>0</code>，则没有惩罚，生成的文本可能包含大量重复的内容。
+ * @apiBody {Number} [option.maxNewTokens] 可选参数。指定 <code>Max New Tokens</code> 参数。默认值：<code>2048</code>。<br/>
+ *                   生成的最大 <b>token</b> 数量。
+ * @apiBody {String} [pattern] 可选参数。指定模型的工作模式。标准会话模式：<code>chat</code> ，知识库模式：<code>knowledge</code> 。
+ * @apiBody {Number} [histories] 可选参数。自动使用服务器上记录的历史会话对话数量。设置为 <code>0</code> 表示不使用历史对轮对话。
+ * @apiBody {Array} [records] 可选参数。对话的上下文记录。上下文记录作为多轮对话的历史或者作为对话附录；也可作为附件数据列表，附件数据可以是文本原文或者文件。
+ * @apiBody {Boolean} [recordable] 可选参数。是否记录本次对话内容，记录的内容可用于后续多轮对话。
+ * @apiBody {Boolean} [networking] 可选参数。是否进行联网搜索数据并进行推理。
+ * @apiBody {Array} [categories] 可选参数。在推理时引用的匹配分类。
+ *
+ * @apiUse GenerativeRecordAsAttachment
+ *
  * @apiSuccess {Number} sn 本次对话的序列号。
  * @apiSuccess {String} participant 回复对话的模型名。
  * @apiSuccess {String} content 回复的对话内容。
@@ -355,9 +342,8 @@
  * @apiSuccess {Boolean} [context.resources.payload.disposable] subject=Widget 时是否为一次性控件。
  * @apiSuccess {Boolean} context.networking 是否联网进行搜索，并对搜索结果进行推理。
  * @apiSuccess {Number} context.timestamp 上下文数据的时间戳。
- * 
- * @apiSuccessExample {json} 应答示例1
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例1（HTTP 200）
  *     {
  *         "sn": 842923,
  *         "participant": "Baize",
@@ -373,9 +359,8 @@
  *             "resources": []
  *         }
  *     }
- * 
- * @apiSuccessExample {json} 应答示例2
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例2（HTTP 200）
  *     {
  *         "sn": 1045062944,
  *         "participant": "Baize",
@@ -394,9 +379,8 @@
  *             "timestamp": 1741656930074
  *         }
  *     }
- * 
- * @apiSuccessExample {json} 应答示例3
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例3（HTTP 200）
  *     {
  *         "sn": 3754753017,
  *         "participant": "Baize",
@@ -422,14 +406,6 @@
  * @apiError 404 必填参数错误。
  * @apiError 406 推理单元繁忙，本次请求未被受理。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/chat/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "channel": "dyFbWTHGuEOMaIuJ",
- *         "content": "你好"
- *     }
  */
 
 
@@ -442,19 +418,22 @@
  * @apiDescription 用自然语言描述对文件的处理需求，例如整理表格、提取内容或生成新的文件。先上传源文件，按参数表提供文件信息与处理指令。
  *                 <p>保存返回的 <code>sn</code>，调用“查询使用自然语言文本推理文件任务数据”。提交成功通常返回 <code>state=7</code>；结果中的文件标签可用于下载和展示。处理指令应明确目标、输入范围和期望输出格式。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {String} text 自然语言文本。该文本是对文件处理需求的自然语言内容。
- * @apiBody {Array} files 指定需要处理的文件的文件码列表。
- * 
- * @apiParamExample {json} 请求示例
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/text2file/{token}
+ *
+ * @apiExample {json} 按自然语言指令处理文件
  *     {
  *         "text": "生成新表格，表头依次是“编号”，“姓名”，“手机号”，“部门”，“性别”，“年龄”，将已知表格里的“学号”填到“编号”，“性别”填到“性别”，“出生日期”填到“年龄”里。如果没有数据就填写空格。",
  *         "files": [
  *             "AIjoFDlzyphCHatmTRmoPMzNmWMQBFIZeeDpsPIlelxGWqWTGxVFBRNYpMsaGLDK"
  *         ]
  *     }
- * 
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {String} text 自然语言文本。该文本是对文件处理需求的自然语言内容。
+ * @apiBody {Array} files 指定需要处理的文件的文件码列表。
+ *
  * @apiSuccess {Number} sn 本次处理任务的序列号，该序列号用于查询当前任务状态和数据。
  * @apiSuccess {Number} state 当前状态的状态码。任务请求成功时该状态码为：<code>7</code>。相关状态码如下：
  *                            <p><code>0</code>：<span class="default-value">已完成</span></p>
@@ -466,9 +445,8 @@
  *                            <p><code>31</code>：<span class="default-value">单元故障</span></p>
  *                            <p><code>32</code>：<span class="default-value">文件错误</span></p>
  * @apiSuccess {Number} timestamp 当前操作的时间戳。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "sn": 3677528462,
  *         "state": 7,
@@ -480,16 +458,6 @@
  * @apiError 403 参数错误。
  * @apiError 404 文件处理故障。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/text2file/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "text": "生成新表格，表头依次是“编号”，“姓名”，“手机号”，“部门”，“性别”，“年龄”，将已知表格里的“学号”填到“编号”，“性别”填到“性别”，“出生日期”填到“年龄”里。如果没有数据就填写空格。",
- *         "files": [
- *             "AIjoFDlzyphCHatmTRmoPMzNmWMQBFIZeeDpsPIlelxGWqWTGxVFBRNYpMsaGLDK"
- *         ]
- *     }
  */
 
 
@@ -501,6 +469,9 @@
  * 
  * @apiDescription 使用提交接口返回的 <code>sn</code> 查询文件处理状态。<code>state=7</code> 时稍后重查，<code>0</code> 时读取结果；其他值按下方状态说明处理。
  *                 <p>从 <code>result.answer</code> 读取处理说明，从 <code>result.answerFileLabels[]</code> 取得生成文件，通过文件访问地址或下载接口获取内容。请保存任务序号，避免通过重复提交获取进度。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/text2file/{token}?sn=3677528462
  *
  * @apiParam {String} token 授权令牌。
  * 
@@ -558,9 +529,8 @@
  * @apiSuccess {Object} [result.queryFileLabels.context] 业务自定义键值对象，键为字符串，值可为任意 JSON 值；无固定子字段，例如 {"scene":"inspection"}。
  * @apiSuccess {String} result.unit 处理该任务使用的模型名。
  * @apiSuccess {Number} result.timestamp 结果生成时的时间戳。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "sn": 3677528462,
  *         "state": 0,
@@ -625,6 +595,4 @@
  * @apiError 403 参数错误。
  * @apiError 404 文件处理故障。
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/text2file/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?sn=3677528462
  */

@@ -1,8 +1,8 @@
 # service-forest 森林场景插件
 
-本模块提供“上传图片 → 检测树冠 → 返回数量和框”的业务能力。Java 负责权限和接口，Python 的 OmniForest 负责推理。模块名为 `forest`，算法能力名为 `OmniForest`，算法通信动作固定为 `pluginInvoke`。
+本模块支持树冠检测和实例分割。Java 负责权限和接口，Python 的 OmniForest 负责推理。模块名为 `forest`，算法能力名为 `OmniForest`，算法通信动作固定为 `pluginInvoke`。
 
-`OmniForest` 按大小写精确匹配，Java 和 Python 需要同时升级；旧单元名不再作为别名使用。插件 ID、配置前缀仍为 `omniforest`、`plugin.omniforest.*`，业务动作由 `option.action=detection` 指定，REST 路径不变。
+`OmniForest` 按大小写精确匹配。插件 ID 为 `omniforest`，配置前缀为 `plugin.omniforest.*`。Java 将检测请求映射为 `option.action=detection`，将分割请求映射为 `option.action=segment`。部署分割时，请一同更新 dispatcher、Java service 和 Python OmniForest 插件。
 
 ## 构建和接入
 
@@ -54,7 +54,13 @@ x-baize-api-platform: Web
 
 `count` 是框数；空结果为 `count=0, refs=[]`。坐标以校正 EXIF 方向后的图像左上角为原点，单位为像素。`elapsed` 为 Python 处理用时的毫秒字符串。
 
-`GET /aigc/forest/capability/{token}` 返回能力及状态，`unit="OmniForest"`、`readiness="reported"`。`online`、`providers` 表示连接状态；`ready`、`readyProviders` 表示完成 warmup 且状态有效的实例，`availableCapacity` 表示剩余容量，`providerStatuses` 包含各实例状态、错误及更新时间。此接口在森林模块已加载但尚无模型节点时也可查询。
+### 树冠实例分割
+
+`POST /aigc/forest/segment/{token}` 使用同样的 HTTP 头和请求字段。省略 `scoreThreshold` 时，使用 Python 分割模型的默认阈值。
+
+每个 `refs[]` 中的 `polygons[]` 与 `boxes[]` 按下标一一对应。每个多边形包含外环 `exterior` 和内环列表 `holes`，所有环都由首尾相同的 `[x, y]` 坐标排列组成。无内环时 `holes=[]`。空分割结果为 `count=0, refs=[]`，坐标以 EXIF 方向校正后的图片为准。
+
+`GET /aigc/forest/capability/{token}` 返回能力及状态，`unit="OmniForest"`、`readiness="reported"`。`online` 和 `providers` 表示连接状态，`ready` 和 `readyProviders` 表示预热完成且状态有效的实例。`availableCapacity` 表示剩余容量。`providerStatuses` 包含各实例的 `actions`、状态、错误及更新时间。当前有实例报告 `segment` 时，顶层 `actions` 包含该操作。提交分割前，可用 `providerStatuses` 检查支持 `segment` 的实例是否就绪。森林模块加载后即可调用此查询。
 
 | HTTP | 含义 |
 | --- | --- |
@@ -69,7 +75,7 @@ x-baize-api-platform: Web
 
 ## 资源和数据边界
 
-默认上限为 20 MiB、2000 万像素；检测预算为 60 秒（包含模块排队和 Java 文件准备），网关等待 90 秒。模块使用独立的 4 线程、8 个排队位置；同一 Python 提供者最多一个在途请求。HTTP 超时不会取消底层推理，也不会立即把它当作空闲；收到匹配响应、断线或连接替换后才释放占用。无法确认完成的节点需检查日志并重启或重连。
+默认上限为 20 MiB 和 2000 万像素。检测和分割预算均为 60 秒，包含模块排队和 Java 文件准备，网关等待 90 秒。模块使用独立的 4 线程和 8 个排队位置。同一 Python 提供者最多一个在途请求。HTTP 超时后，提供者继续推理并保持占用，直至收到匹配响应、断线或连接替换。无法确认完成的节点需检查日志并重启或重连。
 
 需要调整 Java 上限时，在 service 运行目录添加 `assets/modules/forest/config.json`，例如：
 

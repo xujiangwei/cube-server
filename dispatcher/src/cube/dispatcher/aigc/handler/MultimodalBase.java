@@ -7,11 +7,13 @@
 package cube.dispatcher.aigc.handler;
 
 import cell.util.log.Logger;
+import cube.common.Packet;
 import cube.common.entity.MultimodalInput;
-import cube.common.entity.MultimodalOutput;
+import cube.common.state.AIGCStateCode;
 import cube.dispatcher.aigc.Manager;
-import org.eclipse.jetty.http.HttpStatus;
+import org.eclipse.jetty.server.Request;
 import org.eclipse.jetty.server.handler.ContextHandler;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import javax.servlet.http.HttpServletRequest;
@@ -27,7 +29,7 @@ public class MultimodalBase extends ContextHandler {
         setHandler(new Handler());
     }
 
-    private static class Handler extends AIGCHandler {
+    private static class Handler extends MultimodalRequestHandler {
 
         public Handler() {
             super();
@@ -35,10 +37,10 @@ public class MultimodalBase extends ContextHandler {
 
         @Override
         public void doPost(HttpServletRequest request, HttpServletResponse response) {
+            Request.getBaseRequest(request).setHandled(true);
             String token = this.getApiToken(request);
             if (!Manager.getInstance().checkToken(token, this.getDevice(request))) {
-                this.respond(response, HttpStatus.UNAUTHORIZED_401);
-                this.complete();
+                this.respondError(response, AIGCStateCode.NoToken, null);
                 return;
             }
 
@@ -46,28 +48,24 @@ public class MultimodalBase extends ContextHandler {
             MultimodalInput multimodalInput;
             try {
                 JSONObject json = this.readBodyAsJSONObject(request);
+                if (json == null) {
+                    throw new JSONException("Missing request body");
+                }
                 channelCode = json.getString("channel");
                 multimodalInput = new MultimodalInput(json.getJSONObject("input"));
             } catch (Exception e) {
-                Logger.e(Chat.class, "#doPost - Read body failed", e);
-                this.respond(response, HttpStatus.FORBIDDEN_403);
-                this.complete();
+                Logger.e(MultimodalBase.class, "#doPost - Read body failed", e);
+                this.respondError(response, AIGCStateCode.InvalidParameter, null);
                 return;
             }
 
-            // Multimodal
-            MultimodalOutput result = Manager.getInstance().executeMultimodal(token, channelCode, multimodalInput);
-            if (null == result) {
-                // 发生错误
-                this.respond(response, HttpStatus.BAD_REQUEST_400);
-                this.complete();
-                return;
+            try {
+                Packet reply = Manager.getInstance().executeMultimodal(token, channelCode, multimodalInput);
+                this.respondToMultimodal(response, reply, null);
+            } catch (JSONException invalidReply) {
+                Logger.w(MultimodalBase.class, "#doPost - Invalid upstream response");
+                this.respondError(response, AIGCStateCode.UnitError, null);
             }
-
-            // Response
-            JSONObject responseData = result.toCompactJSON();
-            this.respondOk(response, responseData);
-            this.complete();
         }
     }
 }

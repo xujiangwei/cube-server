@@ -191,7 +191,7 @@ public final class PluginUnitInvoker {
         return count;
     }
 
-    private synchronized Reservation reserve(String name, long sn) {
+    private synchronized Reservation reserve(String name, String action, long sn) {
         clean();
         List<AIGCUnit> units = service.getAllUnits();
         units.sort(Comparator.comparingLong(AIGCUnit::getLastRunningTimestamp));
@@ -203,6 +203,7 @@ public final class PluginUnitInvoker {
             if (context == null || !context.isValid()) continue;
             ReportedStatus status = fresh(unit);
             if (status == null || !status.data.getBoolean("ready")) continue;
+            if (action != null && !status.supports(action)) continue;
             ready = true;
             if (available(unit, status) <= 0) continue;
             Reservation result = new Reservation(unit, context);
@@ -231,7 +232,9 @@ public final class PluginUnitInvoker {
             throw new PluginCallException(AIGCStateCode.InvalidParameter, 400, "Invalid plugin call input or timeout");
         JSONObject data = new JSONObject(input.toString()).put("unit", name);
         Packet packet = new Packet("pluginInvoke", data);
-        Reservation reservation = reserve(name, packet.sn);
+        JSONObject option = data.optJSONObject("option");
+        Object action = option == null ? null : option.opt("action");
+        Reservation reservation = reserve(name, action instanceof String ? (String) action : null, packet.sn);
         ActionDialect response;
         try {
             response = service.getCellet().transmit(reservation.context, packet.toDialect(), timeoutMs);
@@ -279,6 +282,12 @@ public final class PluginUnitInvoker {
         ReportedStatus(TalkContext context, long sequence, long receivedAt, JSONObject data, int capacity, Set<Long> activeRequests) {
             this.context = context; this.sequence = sequence; this.receivedAt = receivedAt;
             this.data = data; this.capacity = capacity; this.activeRequests = activeRequests;
+        }
+
+        boolean supports(String action) {
+            JSONArray actions = data.getJSONArray("actions");
+            // Plugins that omit their supported actions validate the request themselves.
+            return actions.length() == 0 || actions.toList().contains(action);
         }
     }
 }

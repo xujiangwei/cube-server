@@ -22,48 +22,10 @@
  *                 <p>OmniVL 视频默认限制为 512 MiB、3600 秒、源画面不超过 33177600 像素（例如 7680×4320）；视频须有可用视频轨道和有限正时长。默认最多抽取 32 帧，保持比例缩小至不超过 1280×720，不放大；探测与解码共用默认 30 秒时限。限制由服务提供方配置，不能通过 option.parameters 调整。文件不符时压缩、裁剪或转码后重新上传；资源繁忙时稍后重试。文件码及 URL 下载得到的视频同样适用这些限制。</p>
  *                 <p>可选字段可直接省略；显式 null、未知字段或不适用于所选任务的字段会被拒绝。非空 history 仅适用于 OmniMultimodal；该模型支持纯文字对话，content 和 files 至少一项非空。其余模型的同步分析必须提供一个媒体文件。同步分析的 output 应省略或为 {}。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {String} channel 通道的频道码。
- * @apiBody {Object} input 多模态输入信息。
- * @apiBody {String} [input.unit=OmniGround] 模型名称；建议显式指定，取值见上方模型表。
- * @apiBody {String} [input.content] 当前提示词，省略时为 ""。此字段中的 URL 按文本处理。OmniMultimodal 的语音问题可使用已上传的 WAV/MP3 文件码。OmniPerception 除区域任务外必须非空。OmniGround 的 text_detection 或使用 parameters.categories 的 detection 可省略。OmniVL 为空时使用内置描述提示词。
- * @apiBody {Object[]} [input.history] OmniMultimodal 的文字对话上下文，每项包含 query 和 answer；后续请求按需提交完整上下文。
- * @apiBody {String} input.history.query 每条历史对话中的用户输入。
- * @apiBody {String} input.history.answer 每条历史对话中的模型输出。
- * @apiBody {String[]} [input.files] 已上传的 64 字符文件码或服务端可访问的 HTTP(S) 媒体 URL，按数组顺序读取。OmniGround、OmniPerception 必须提供一张图片。OmniVL 必须提供一个视频。OmniMultimodal 可提供多张图片，做双图对比时依次传入基准图和待检图。
- * @apiBody {Object} [input.option] 指定的任务描述。
- * @apiBody {String} [input.option.operation=analyze] 同步分析使用 analyze；RTSP 输入默认 start，参见流式接口。
- * @apiBody {Object} [input.option.parameters] 图片任务的扩展参数；OmniVL、OmniMultimodal 仅接受空对象。视频抽帧、分辨率、并发及推理预算由服务端配置。
- * @apiBody {String[]} [input.option.parameters.categories] 仅用于 OmniGround 的 detection，非空类别数组，优先于 content。
- * @apiBody {String} [input.option.task] 指定的任务名称。<br/>
- *                   <code>OmniGround</code> 的任务名称。<br/>
- *                   <code>detection</code> - 检测并定位所有符合描述的目标<br/>
- *                   <code>grounding_single</code> - 检测并定位单个目标<br/>
- *                   <code>grounding_multi</code> - 检测并定位多个目标<br/>
- *                   <code>text_grounding</code> - 请找到标有指定描述的文本<br/>
- *                   <code>text_detection</code> - 检测所有文本<br/>
- *                   <code>gui_grounding</code> - 根据描述定位界面截图中的 GUI 元素，支持边界框或定位点输出<br/>
- *                   <code>point</code> - 点检测。
- *                   <hr/>
- *                   <code>OmniPerception</code> 的任务名称。<br/>
- *                   <code>detection</code> - 开放词汇目标检测。<br/>
- *                   <code>grounding_single</code> - 根据描述定位单个目标。<br/>
- *                   <code>counting</code> - 目标计数。<br/>
- *                   <code>reasoning_detection</code> - 结合语义推理定位目标。<br/>
- *                   <code>brief_region_caption</code> - 描述指定区域。<br/>
- *                   <code>region_ocr</code> - 识别指定区域中的文字。<br/>
- *                   <code>vqa</code> - 针对整张图片进行视觉问答。
- *                   <hr/>
- *                   <code>OmniVL</code>、<code>OmniMultimodal</code> 仅支持 <code>understanding</code>。省略 task 时，OmniGround、OmniPerception 默认 detection，另外两者默认 understanding。
- * @apiBody {String} [input.option.parameters.mode] 仅用于 <code>OmniGround</code> 的图片任务。<br/><code>hybrid</code> - 默认平衡模式。<br/><code>fast</code> - 快速模式，适合低延迟或规则场景。<br/><code>slow</code> - 精准模式，适合离线高精度或复杂场景。
- * @apiBody {String} [input.option.parameters.outputType=box] <code>OmniGround</code> 的 <code>gui_grounding</code> 任务输出模式。<code>box</code> 表示输出边界框（<code>resultPayload.refs[].boxes</code>），<code>point</code> 表示输出定位点（<code>resultPayload.refs[].points</code>）。
- * @apiBody {String} [input.option.parameters.lang] <code>OmniPerception</code> 的任务语言。支持 <code>zh</code> 和 <code>en</code>，省略时使用服务端配置。
- * @apiBody {Array} [input.option.parameters.bboxList] 仅用于 <code>OmniPerception</code> 的候选边界框列表，每个元素使用原图像素坐标 <code>[x1, y1, x2, y2]</code>，最多 100 个。定位类任务可省略；<code>brief_region_caption</code> 和 <code>region_ocr</code> 应显式提供；<code>vqa</code> 不允许提供该字段。
- * @apiBody {Number[]} [input.option.parameters.targetRegionIndexes] 需要处理的候选框索引列表，索引从 0 开始且必须小于 bboxList 的长度。仅用于 <code>brief_region_caption</code> 和 <code>region_ocr</code>，使用这两个任务时必填。
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/multimodal/base/{token}
  *
- * 
- * @apiParamExample {json} OmniGround - 单图目标检测（使用文件码）
+ * @apiExample {json} OmniGround - 单图目标检测（使用文件码）
  *     {
  *         "channel": "mnxRSaLdPuHEVaKY",
  *         "input": {
@@ -79,6 +41,7 @@
  *     {
  *         "channel": "mnxRSaLdPuHEVaKY",
  *         "input": {
+ *             "unit": "OmniGround",
  *             "content": "电脑 手机",
  *             "files": [
  *                 "unpmAGrMYphCHatmTRmoPMbrMCKGLHOlWOTHGviJSLDQyIwtSLdBTRLUpOQeMxLg"
@@ -93,6 +56,7 @@
  *     {
  *         "channel": "mnxRSaLdPuHEVaKY",
  *         "input": {
+ *             "unit": "OmniGround",
  *             "content": "锦江酒店",
  *             "files": [
  *                 "https://my.domain.com/images/photo.jpg"
@@ -349,6 +313,46 @@
  *         }
  *     }
  *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {String} channel 通道的频道码。
+ * @apiBody {Object} input 多模态输入信息。
+ * @apiBody {String} [input.unit=OmniGround] 模型名称；建议显式指定，取值见上方模型表。
+ * @apiBody {String} [input.content] 当前提示词，省略时为 ""。此字段中的 URL 按文本处理。OmniMultimodal 的语音问题可使用已上传的 WAV/MP3 文件码。OmniPerception 除区域任务外必须非空。OmniGround 的 text_detection 或使用 parameters.categories 的 detection 可省略。OmniVL 为空时使用内置描述提示词。
+ * @apiBody {Object[]} [input.history] OmniMultimodal 的文字对话上下文，每项包含 query 和 answer；后续请求按需提交完整上下文。
+ * @apiBody {String} input.history.query 每条历史对话中的用户输入。
+ * @apiBody {String} input.history.answer 每条历史对话中的模型输出。
+ * @apiBody {String[]} [input.files] 已上传的 64 字符文件码或服务端可访问的 HTTP(S) 媒体 URL，按数组顺序读取。OmniGround、OmniPerception 必须提供一张图片。OmniVL 必须提供一个视频。OmniMultimodal 可提供多张图片，做双图对比时依次传入基准图和待检图。
+ * @apiBody {Object} [input.option] 指定的任务描述。
+ * @apiBody {String} [input.option.operation=analyze] 同步分析使用 analyze；RTSP 输入默认 start，参见流式接口。
+ * @apiBody {Object} [input.option.parameters] 图片任务的扩展参数；OmniVL、OmniMultimodal 仅接受空对象。视频抽帧、分辨率、并发及推理预算由服务端配置。
+ * @apiBody {String[]} [input.option.parameters.categories] 仅用于 OmniGround 的 detection，非空类别数组，优先于 content。
+ * @apiBody {String} [input.option.task] 指定的任务名称。<br/>
+ *                   <code>OmniGround</code> 的任务名称。<br/>
+ *                   <code>detection</code> - 检测并定位所有符合描述的目标<br/>
+ *                   <code>grounding_single</code> - 检测并定位单个目标<br/>
+ *                   <code>grounding_multi</code> - 检测并定位多个目标<br/>
+ *                   <code>text_grounding</code> - 请找到标有指定描述的文本<br/>
+ *                   <code>text_detection</code> - 检测所有文本<br/>
+ *                   <code>gui_grounding</code> - 根据描述定位界面截图中的 GUI 元素，支持边界框或定位点输出<br/>
+ *                   <code>point</code> - 点检测。
+ *                   <hr/>
+ *                   <code>OmniPerception</code> 的任务名称。<br/>
+ *                   <code>detection</code> - 开放词汇目标检测。<br/>
+ *                   <code>grounding_single</code> - 根据描述定位单个目标。<br/>
+ *                   <code>counting</code> - 目标计数。<br/>
+ *                   <code>reasoning_detection</code> - 结合语义推理定位目标。<br/>
+ *                   <code>brief_region_caption</code> - 描述指定区域。<br/>
+ *                   <code>region_ocr</code> - 识别指定区域中的文字。<br/>
+ *                   <code>vqa</code> - 针对整张图片进行视觉问答。
+ *                   <hr/>
+ *                   <code>OmniVL</code>、<code>OmniMultimodal</code> 仅支持 <code>understanding</code>。省略 task 时，OmniGround、OmniPerception 默认 detection，另外两者默认 understanding。
+ * @apiBody {String} [input.option.parameters.mode] 仅用于 <code>OmniGround</code> 的图片任务。<br/><code>hybrid</code> - 默认平衡模式。<br/><code>fast</code> - 快速模式，适合低延迟或规则场景。<br/><code>slow</code> - 精准模式，适合离线高精度或复杂场景。
+ * @apiBody {String} [input.option.parameters.outputType=box] <code>OmniGround</code> 的 <code>gui_grounding</code> 任务输出模式。<code>box</code> 表示输出边界框（<code>resultPayload.refs[].boxes</code>），<code>point</code> 表示输出定位点（<code>resultPayload.refs[].points</code>）。
+ * @apiBody {String} [input.option.parameters.lang] <code>OmniPerception</code> 的任务语言。支持 <code>zh</code> 和 <code>en</code>，省略时使用服务端配置。
+ * @apiBody {Array} [input.option.parameters.bboxList] 仅用于 <code>OmniPerception</code> 的候选边界框列表，每个元素使用原图像素坐标 <code>[x1, y1, x2, y2]</code>，最多 100 个。定位类任务可省略；<code>brief_region_caption</code> 和 <code>region_ocr</code> 应显式提供；<code>vqa</code> 不允许提供该字段。
+ * @apiBody {Number[]} [input.option.parameters.targetRegionIndexes] 需要处理的候选框索引列表，索引从 0 开始且必须小于 bboxList 的长度。仅用于 <code>brief_region_caption</code> 和 <code>region_ocr</code>，使用这两个任务时必填。
+ *
  * @apiSuccess {Number} sn 本次请求的流水号。
  * @apiSuccess {Number} timestamp 本次请求的时间戳（毫秒）。
  * @apiSuccess {String} unit 指定多模态单元。
@@ -372,9 +376,8 @@
  * @apiSuccess {Number} usage.outputTokens 本次请求的输出词元数量。
  * @apiSuccess {String} usage.model 模型名称。
  * @apiSuccess {Number} usage.elapsed 服务端耗时，单位毫秒。
- * 
- * @apiSuccessExample {json} OmniGround - detection 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} OmniGround - detection 应答示例（HTTP 200）
  *     {
  *         "sn": 887736204,
  *         "timestamp": 1788425020947,
@@ -410,9 +413,8 @@
  *             "height": 1080
  *         }
  *     }
- * 
- * @apiSuccessExample {json} OmniGround - gui_grounding 边界框应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} OmniGround - gui_grounding 边界框应答示例（HTTP 200）
  *     {
  *         "sn": 887736205,
  *         "timestamp": 1788425020947,
@@ -435,8 +437,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniGround - gui_grounding 定位点应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniGround - gui_grounding 定位点应答示例（HTTP 200）
  *     {
  *         "sn": 887736206,
  *         "timestamp": 1788425020947,
@@ -457,8 +458,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniPerception - detection 应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniPerception - detection 应答示例（HTTP 200）
  *     {
  *         "sn": 887736220,
  *         "timestamp": 1789452204127,
@@ -494,8 +494,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniVL 应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniVL 应答示例（HTTP 200）
  *     {
  *         "sn": 887736221,
  *         "timestamp": 1789131416787,
@@ -509,8 +508,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniPerception - counting 计数与目标框
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniPerception - counting 计数与目标框（HTTP 200）
  *     {
  *         "sn": 887736210,
  *         "timestamp": 1789131476537,
@@ -543,8 +541,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniPerception - region_ocr 区域文字识别
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniPerception - region_ocr 区域文字识别（HTTP 200）
  *     {
  *         "sn": 887736211,
  *         "timestamp": 1789131476537,
@@ -558,8 +555,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniPerception - brief_region_caption 区域描述
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniPerception - brief_region_caption 区域描述（HTTP 200）
  *     {
  *         "sn": 887736212,
  *         "timestamp": 1789131476537,
@@ -573,8 +569,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniPerception - vqa 整图问答
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniPerception - vqa 整图问答（HTTP 200）
  *     {
  *         "sn": 887736213,
  *         "timestamp": 1789131476537,
@@ -588,8 +583,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniPerception - detection 未检出目标
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniPerception - detection 未检出目标（HTTP 200）
  *     {
  *         "sn": 887736214,
  *         "timestamp": 1789131476537,
@@ -603,8 +597,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniMultimodal - 图片问答
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniMultimodal - 图片问答（HTTP 200）
  *     {
  *         "sn": 887736215,
  *         "timestamp": 1789131476537,
@@ -613,8 +606,7 @@
  *         "thought": ""
  *     }
  *
- * @apiSuccessExample {json} OmniMultimodal - 地面液渍对比应答
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniMultimodal - 地面液渍对比应答（HTTP 200）
  *     {
  *         "sn": 887736216,
  *         "timestamp": 1789131476537,
@@ -624,24 +616,17 @@
  *         "resultPayload": {}
  *     }
  *
- * @apiError 400 请求执行失败。检查频道、模型、任务、文件及参数；OmniVL 还需检查视频大小、时长、源像素和可解码性，资源繁忙时延迟重试。Python 的参数错误、资源繁忙等内部错误在此入口均可能表现为 HTTP 400，响应体可能为空；确认无误后仍失败时联系服务提供方。
- * @apiError 401 令牌无效或设备信息不匹配；检查令牌及关联的设备请求头。
- * @apiError 403 请求体格式错误或缺少必填字段；检查 channel、input 及字符串类型的 input.content。
- *
- * @apiParamExample {http} 完整请求示例
- *     POST https://cube.example.com/multimodal/base/{token}
- *     Content-Type: application/json
- *
- *     {
- *         "channel": "mnxRSaLdPuHEVaKY",
- *         "input": {
- *             "unit": "OmniGround",
- *             "content": "定位图中所有的电脑和手机",
- *             "files": [
- *                 "unpmAGrMYphCHatmTRmoPMbrMCKGLHOlWOTHGviJSLDQyIwtSLdBTRLUpOQeMxLg"
- *             ]
- *         }
- *     }
+ * @apiError 400 请求体格式错误、缺少必填字段或输入无效。检查 channel、input、任务参数及文件。
+ * @apiError 401 令牌缺失、无效或设备信息不匹配。检查令牌及关联的设备请求头。
+ * @apiError 403 请求令牌与上游预期的令牌不一致。
+ * @apiError 404 上游找不到指定资源。
+ * @apiError 502 上游单元执行失败或返回无效响应。
+ * @apiError 503 频道正在处理请求、单元繁忙或未就绪，或者用量服务不可用。
+ * @apiError 504 上游请求超时。
+ * @apiError {Object} error 错误详情。
+ * @apiError {Number} error.state HTTP 状态码。
+ * @apiError {Number} error.code Cube 状态码。
+ * @apiError {String} error.message Cube 状态名称或错误说明。
  *
  */
 
@@ -659,33 +644,20 @@
  *                 <tr><td>OmniVL</td><td>持续查看视频中的活动并生成文字记录。例如分段记录出入口的人员和车辆活动。</td><td>使用 content 描述关注内容。建议显式提供 output.url。</td><td>向 output.url POST application/json，按片段返回文字 response。</td></tr>
  *                 </tbody></table></div>
  *                 <p>接入顺序：start 后保存 <code>resultPayload.streamId</code> → status 确认运行状态 → 接收结果 → 按需 update 提示词 → stop → 继续 status，直到 stopped 或 failed。启动返回 starting 只表示已创建会话，stopping 表示仍在停止。不要用未收到回调判断会话是否结束；检查 status、lastError 和回调计数。sn 是本次请求的流水号，不能代替字符串 streamId。</p>
+ *                 <p>成功查询会话时返回 HTTP 200。用 <code>resultPayload.status</code> 判断会话状态，已结束的会话可用 <code>stopReason</code> 查看结束原因。</p>
+ *                 <p>会话创建后即按 <code>idleTimeoutSeconds</code> 计时，RTSP 探测和首帧等待计入该时限。收到完整帧后从最近一次收帧时间起算，重连期间沿用当前的起算时间。</p>
  *                 <p>后续操作使用创建会话的用户身份、频道和模型，同一频道按顺序发送请求。status、stop 的 content 可省略或传空字符串，files/history 可省略或传 []；OmniVL、OmniPerception 的 update 用非空 content 替换提示词。启动时 option 使用 operation、task 和 output 对象，output 中使用 url、headers、intervalSeconds；控制请求的 option 仅使用 operation、streamId。流请求 parameters 仅接受空对象；控制请求不能携带 task、parameters 或 output。更新后用 queryVersion、activeQueryVersion 判断新提示词是否已应用。</p>
  *                 <p>OmniVL 的 JSON 回调包含 sequence、streamId、queryVersion、response、timestamp、timeRange 和 performance；timeRange 的 Offset 为秒，Timestamp 为毫秒，performance.elapsed 为表示毫秒数的字符串。按 (streamId, sequence) 去重，用 queryVersion 识别该片段实际使用的提示词。非空短回答会保留；空回答按分析失败处理，不能理解为“无变化”。推理成功不等于 HTTP 投递成功，应结合 processedSegments、successfulCallbacks 和 callbackFailures 判断。</p>
  *                 <p>OmniPerception 仅在返回非空目标框时发送 PNG；未命中时推理结束后至少等待 1 秒再检测，命中后至少等待 intervalSeconds 秒，HTTP 应答耗时不延长此间隔。回调 PNG 是经采样、按预算缩放的分析画面，默认不超过 1920×1080，不放大；resultPayload.width/height 和框坐标对应这张 PNG。接收端按二进制读取图片，vlm_meta 为 UTF-8 JSON，含 eventId、streamId、queryVersion、timestamp、task、prompt、response、resultPayload、performance。以 X-VLM-Event-Id 或元数据中的 eventId 去重；默认超过 20 MiB 的 PNG 不推送，实际限额由服务提供方配置。</p>
  *                 <p>OmniVL 与 OmniPerception 在结果准备完成后立即异步提交 HTTP 回调，每个 streamId 同时最多一个在途 HTTP 请求，并保留最新待发送结果。新结果取消旧请求及其重试，关闭旧连接后发送当前结果，未发送的中间结果可能被覆盖。stop 取消未完成回调；OmniPerception 的 update 也会取消旧提示词版本的回调。回调不保证逐条送达或重启后补发；sequence 可不连续，未收到回调时应查询状态。关闭连接不能撤回接收端已执行的业务。</p>
  *                 <p>接收端成功保存并完成去重后返回 2xx。两类 HTTP 回调默认每次尝试总时限 10 秒、最多尝试 3 次（含首次），实际值由服务提供方配置；时限覆盖 DNS、连接、TLS、上传及响应头。仅网络错误、408、429、5xx 重试；不跟随重定向，不读取响应体。重复投递沿用同一片段标识。pendingCallbacks 表示尚未完成的回调数；supersededCallbacks 记录被新结果替代或因 Perception 更新提示词而失效的回调，cancelledCallbacks 记录停止取消的回调，与 callbackFailures 分开统计。</p>
  *                 <p>OmniVL 的 paused 是可恢复状态：pauseReason=accountingUnavailable 表示用量服务暂不可用，暂停新的推理并重试用量处理；已完成的 HTTP 结果可先发出。没有配置任何 HTTP 回调且服务事件投递失败时，pauseReason=deliveryUnavailable，保留并重试同一个结果，不重复推理；pendingResults 为 1。恢复后继续运行；stop 会取消内存中待投递结果。客户端继续 status，并结合 lastError 判断是否需要联系服务提供方。</p>
- *                 <p>视频按服务端预算采样、等比例缩放，积压时可丢弃旧片段或新采样帧；用 droppedSegments、droppedFrames 观察，不能假定全帧覆盖。OmniVL 默认分析画面不超过 1280×720。idleTimeoutSeconds 为实际无画面超时，至少覆盖两个有效采样间隔，可能随低帧率源调整；重连本身不重置最后收帧时间。stop 后资源和在途推理仍可能释放中，继续查询终态。下方示例展示会话控制与两类回调。</p>
+ *                 <p>视频按服务端预算采样、等比例缩放，积压时可丢弃旧片段或新采样帧；用 droppedSegments、droppedFrames 观察，不能假定全帧覆盖。OmniVL 默认分析画面不超过 1280×720。stop 后资源和在途推理仍可能释放中，继续查询终态。下方示例展示会话控制与两类回调。</p>
  *
- * @apiParam {String} token 授权令牌。
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/multimodal/stream/{token}
  *
- * @apiBody {String} channel 通道的频道码。
- * @apiBody {Object} input 多模态输入信息。
- * @apiBody {String} input.unit 指定使用的多模态单元名称。<br/><code>OmniGround</code> - 流式分类。<br/><code>OmniVL</code> - 流式自然语言推理。<br/><code>OmniPerception</code> - 命中分析画面 PNG 回调。
- * @apiBody {String} [input.content] 提示词，省略时为 ""。OmniPerception 的 start、update 必须非空；OmniVL 的 update 必须非空；status、stop 应省略或为空字符串。
- * @apiBody {String[]} [input.files] 启动时填写且仅填写一个 RTSP(S) 地址；status、update、stop 时应省略或传空数组 []。
- * @apiBody {Object[]} [input.history] 流式请求只能省略或传 []，不支持非空对话历史。
- * @apiBody {Object} input.option 流式任务的选项。
- * @apiBody {String} [input.option.operation=start] RTSP 输入省略时为 start，其他输入省略时为 analyze。start 创建会话；status 查询状态；stop 停止会话；OmniVL、OmniPerception 还支持 update 替换提示词。status、update、stop 必须显式指定 operation 和 streamId，files/history 省略或传 []。
- * @apiBody {Object} [input.option.output] 仅用于 start 的输出配置；不再支持平铺的 callbackUrl、callbackHeaders、outputUrl。
- * @apiBody {String} [input.option.output.url] OmniGround 启动必填 RTSP 输出地址；OmniPerception 启动必填 HTTP(S) PNG 回调地址；OmniVL 可选 HTTP(S) JSON 回调地址，省略时使用静态配置及服务事件通道。
- * @apiBody {Object} [input.option.output.headers] OmniVL、OmniPerception 的回调请求头，键和值均为字符串且禁止换行，例如 {"Authorization":"Bearer receiver-token"}。键使用合法 HTTP 头名称。Content-Type 由服务设置，OmniPerception 的 X-VLM-Event-Id 也由服务设置；OmniVL 的同名自定义头覆盖服务端静态配置。
- * @apiBody {Object} [input.option.parameters] 仅 start 可省略或传 {}，不支持请求级采样、分辨率或推理参数；status、update、stop 禁止携带。
- * @apiBody {String} [input.option.task] OmniGround 仅 detection；OmniVL 仅 understanding；OmniPerception 支持 detection、grounding_single、reasoning_detection、counting，默认 detection；启动后不可修改。
- * @apiBody {Number} [input.option.output.intervalSeconds] <code>OmniPerception</code> 的回调间隔，不小于 1 的整数；省略时使用静态配置，只可在启动时指定。
- * @apiBody {String} [input.option.streamId] 启动任务时返回的 ID；查询、更新和停止时必填。
- *
- * @apiParamExample {json} OmniPerception - 第一步：启动会话
+ * @apiExample {json} OmniPerception - 第一步：启动会话
  *     {
  *         "channel": "mnxRSaLdPuHEVaKY",
  *         "input": {
@@ -852,6 +824,24 @@
  *         }
  *     }
  *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {String} channel 通道的频道码。
+ * @apiBody {Object} input 多模态输入信息。
+ * @apiBody {String} input.unit 指定使用的多模态单元名称。<br/><code>OmniGround</code> - 流式分类。<br/><code>OmniVL</code> - 流式自然语言推理。<br/><code>OmniPerception</code> - 命中分析画面 PNG 回调。
+ * @apiBody {String} [input.content] 提示词，省略时为 ""。OmniPerception 的 start、update 必须非空；OmniVL 的 update 必须非空；status、stop 应省略或为空字符串。
+ * @apiBody {String[]} [input.files] 启动时填写且仅填写一个 RTSP(S) 地址；status、update、stop 时应省略或传空数组 []。
+ * @apiBody {Object[]} [input.history] 流式请求只能省略或传 []，不支持非空对话历史。
+ * @apiBody {Object} input.option 流式任务的选项。
+ * @apiBody {String} [input.option.operation=start] RTSP 输入省略时为 start，其他输入省略时为 analyze。start 创建会话；status 查询状态；stop 停止会话；OmniVL、OmniPerception 还支持 update 替换提示词。status、update、stop 必须显式指定 operation 和 streamId，files/history 省略或传 []。
+ * @apiBody {Object} [input.option.output] 仅用于 start 的输出配置；不再支持平铺的 callbackUrl、callbackHeaders、outputUrl。
+ * @apiBody {String} [input.option.output.url] OmniGround 启动必填 RTSP 输出地址；OmniPerception 启动必填 HTTP(S) PNG 回调地址；OmniVL 可选 HTTP(S) JSON 回调地址，省略时使用静态配置及服务事件通道。
+ * @apiBody {Object} [input.option.output.headers] OmniVL、OmniPerception 的回调请求头，键和值均为字符串且禁止换行，例如 {"Authorization":"Bearer receiver-token"}。键使用合法 HTTP 头名称。Content-Type 由服务设置，OmniPerception 的 X-VLM-Event-Id 也由服务设置；OmniVL 的同名自定义头覆盖服务端静态配置。
+ * @apiBody {Object} [input.option.parameters] 仅 start 可省略或传 {}，不支持请求级采样、分辨率或推理参数；status、update、stop 禁止携带。
+ * @apiBody {String} [input.option.task] OmniGround 仅 detection；OmniVL 仅 understanding；OmniPerception 支持 detection、grounding_single、reasoning_detection、counting，默认 detection；启动后不可修改。
+ * @apiBody {Number} [input.option.output.intervalSeconds] <code>OmniPerception</code> 的回调间隔，不小于 1 的整数；省略时使用静态配置，只可在启动时指定。
+ * @apiBody {String} [input.option.streamId] 启动任务时返回的 ID；查询、更新和停止时必填。
+ *
  * @apiSuccess {Number} sn 本次请求的流水号。
  * @apiSuccess {Number} timestamp 本次请求的时间戳（毫秒）。
  * @apiSuccess {String} unit 本次任务使用的多模态单元名称。
@@ -924,10 +914,10 @@
  * @apiSuccess {Number} [resultPayload.matchedFrames] OmniPerception 命中帧数。
  * @apiSuccess {Number} [resultPayload.postedFrames] OmniPerception 成功上传 PNG 的帧数。
  * @apiSuccess {Number} [resultPayload.lastMatchedAt] OmniPerception 最近命中帧的捕获时间戳（毫秒），未命中时为 null。
- * @apiSuccess {Number} [resultPayload.idleTimeoutSeconds] 实际持续未收到画面时自动结束会话的时限，单位秒；至少覆盖两个有效采样间隔，可随低帧率源调整。
+ * @apiSuccess {Number} [resultPayload.idleTimeoutSeconds] 实际生效的无画面超时（秒），取节点配置和两个有效采样间隔的较大值。
  * @apiSuccess {Number} [resultPayload.configuredIdleTimeoutSeconds] OmniGround、OmniPerception 的服务端配置无画面超时（秒）；实际时限读取 idleTimeoutSeconds。
- * @apiSuccess {Number} [resultPayload.lastDataAt] 最近收到视频数据的时间戳（毫秒），尚未收到时为 null。
- * @apiSuccess {String} [resultPayload.stopReason] 结束原因，例如 requested（主动停止）、idleTimeout（长时间无视频数据）、failed（失败）；尚未结束时可能为 null。
+ * @apiSuccess {Number/Null} [resultPayload.lastDataAt] 最近收到完整视频帧的 Unix 毫秒时间戳，首帧到达前为 null。
+ * @apiSuccess {String/Null} [resultPayload.stopReason] 结束原因，例如 requested（主动停止）、idleTimeout（达到无画面时限）、failed（失败）。尚未结束时可能为 null。
  *
  * @apiSuccess (OmniVL JSON 回调) {String} streamId 会话 ID。
  * @apiSuccess (OmniVL JSON 回调) {Number} sequence 捕获片段序号，从 0 开始；可能因丢帧或回调替代而不连续，与 streamId 一起用于去重。
@@ -969,8 +959,7 @@
  * @apiSuccess (OmniPerception PNG 元数据) {Number} performance.outputTokens 输出词元数。
  * @apiSuccess (OmniPerception PNG 元数据) {String} performance.elapsed 模型处理耗时，表示毫秒数的十进制字符串，例如 "1250"。
  *
- * @apiSuccessExample {json} OmniPerception - 启动应答：保存 streamId
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniPerception - 启动应答：保存 streamId（HTTP 200）
  *     {
  *         "sn": 887736230,
  *         "timestamp": 1789131470000,
@@ -1013,8 +1002,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniPerception - status 应答：运行中且已发送命中图片
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniPerception - status 应答：运行中且已发送命中图片（HTTP 200）
  *     {
  *         "sn": 887736231,
  *         "timestamp": 1789131478000,
@@ -1057,8 +1045,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniPerception - update 应答：等待应用第2版提示词
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniPerception - update 应答：等待应用第2版提示词（HTTP 200）
  *     {
  *         "sn": 887736232,
  *         "timestamp": 1789131480000,
@@ -1101,8 +1088,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniPerception - stop 应答：停止中，仍须查询
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniPerception - stop 应答：停止中，仍须查询（HTTP 200）
  *     {
  *         "sn": 887736233,
  *         "timestamp": 1789131490000,
@@ -1145,8 +1131,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniPerception - status 应答：已停止
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniPerception - status 应答：已停止（HTTP 200）
  *     {
  *         "sn": 887736234,
  *         "timestamp": 1789131492000,
@@ -1189,8 +1174,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniPerception - status 应答：失败终态（另一种结束情况）
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniPerception - status 应答：失败终态（另一种结束情况）（HTTP 200）
  *     {
  *         "sn": 887736235,
  *         "timestamp": 1789131492000,
@@ -1233,8 +1217,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniGround - 启动流式分类应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniGround - 启动流式分类应答示例（HTTP 200）
  *     {
  *         "unit": "OmniGround",
  *         "answer": "",
@@ -1299,8 +1282,7 @@
  *         "timestamp": 1789263748849
  *     }
  *
- * @apiSuccessExample {json} OmniGround - 停止流式分类应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniGround - 停止流式分类应答示例（HTTP 200）
  *     {
  *         "unit": "OmniGround",
  *         "answer": "",
@@ -1365,8 +1347,7 @@
  *         "timestamp": 1789264377639
  *     }
  *
- * @apiSuccessExample {json} OmniVL - 启动流式自然语言推理应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniVL - 启动流式自然语言推理应答示例（HTTP 200）
  *     {
  *         "sn": 887736224,
  *         "timestamp": 1789121353649,
@@ -1410,8 +1391,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniVL - status 应答：异步回调与资源统计
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniVL - status 应答：异步回调与资源统计（HTTP 200）
  *     {
  *         "sn": 887736225,
  *         "timestamp": 1789121491001,
@@ -1455,8 +1435,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniVL - status 应答：用量服务暂不可用
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniVL - status 应答：用量服务暂不可用（HTTP 200）
  *     {
  *         "sn": 887736226,
  *         "timestamp": 1789121491050,
@@ -1500,8 +1479,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniVL - status 应答：无 HTTP 回调且事件投递不可用
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniVL - status 应答：无 HTTP 回调且事件投递不可用（HTTP 200）
  *     {
  *         "sn": 887736227,
  *         "timestamp": 1789121491080,
@@ -1545,8 +1523,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniVL - 停止流式自然语言推理应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} OmniVL - 停止流式自然语言推理应答示例（HTTP 200）
  *     {
  *         "sn": 887736228,
  *         "timestamp": 1789121491146,
@@ -1670,6 +1647,7 @@
  *
  * @apiError 400 请求格式、操作参数或输入无效。
  * @apiError 401 访问令牌缺失或无效。
+ * @apiError 403 令牌与流会话的归属不符。使用启动会话的令牌和设备身份。
  * @apiError 404 找不到当前用户可访问的会话，或会话的终态已回收。
  * @apiError 502 上游单元执行失败。
  * @apiError 503 流请求繁忙、原单元暂时离线、模型未就绪或用量服务不可用。
@@ -1679,30 +1657,6 @@
  * @apiError {Number} error.code Cube 状态码。
  * @apiError {String} error.message Cube 状态名称。
  * @apiError {String} [error.streamId] OmniVL 启动超时的查询标识。若请求已被接收，可以查询或停止该会话。
- * @apiError 401 令牌无效或设备信息不匹配；检查令牌及关联的设备请求头。
- * @apiError 403 请求体格式错误或缺少必填字段；检查 channel、input 及字符串类型的 input.content。
- *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/multimodal/stream/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "channel": "mnxRSaLdPuHEVaKY",
- *         "input": {
- *             "unit": "OmniPerception",
- *             "content": "屋顶上的水箱",
- *             "files": [
- *                 "rtsp://211.157.179.37:8554/live"
- *             ],
- *             "option": {
- *                 "operation": "start",
- *                 "task": "reasoning_detection",
- *                 "output": {
- *                     "url": "https://receiver.example.com/vlm",
- *                     "intervalSeconds": 5
- *                 }
- *             }
- *         }
- *     }
+
  *
  */

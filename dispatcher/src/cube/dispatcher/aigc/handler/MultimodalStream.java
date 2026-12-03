@@ -42,7 +42,7 @@ public class MultimodalStream extends ContextHandler {
     /**
      * 处理多模态流式提交与结果查询的 HTTP 处理器。
      */
-    private static class Handler extends AIGCHandler {
+    private static class Handler extends MultimodalRequestHandler {
 
         /**
          * 创建处理器。
@@ -91,67 +91,13 @@ public class MultimodalStream extends ContextHandler {
             try {
                 Packet reply = Manager.getInstance().executeMultimodalStream(token, channelCode, multimodalInput,
                         reservedStreamId);
-                AIGCStateCode code = reply == null ? AIGCStateCode.Timeout
-                        : AIGCStateCode.parse(Packet.extractCode(reply));
-                if (code != AIGCStateCode.Ok) {
-                    this.respondError(response, code, reservedStreamId);
-                    return;
-                }
-                this.respondOk(response, new MultimodalOutput(Packet.extractDataPayload(reply)).toCompactJSON());
+                this.respondToMultimodal(response, reply, reservedStreamId);
             } catch (CapabilityUnavailableException unavailable) {
                 this.respondError(response, AIGCStateCode.UnitNoReady, null);
             } catch (JSONException invalidReply) {
                 Logger.w(MultimodalStream.class, "#doPost - Invalid upstream response");
                 this.respondError(response, AIGCStateCode.UnitError, null);
             }
-        }
-
-        /**
-         * 按状态映射 HTTP 码并下发错误响应。
-         *
-         * <p>超时且已保留流 ID 时，在错误体中附带该 ID 供客户端查询。</p>
-         *
-         * @param response        HTTP 响应。
-         * @param code            状态码。
-         * @param reservedStreamId 已保留的流 ID，可为 {@code null} 。
-         */
-        private void respondError(HttpServletResponse response, AIGCStateCode code, String reservedStreamId) {
-            int status;
-            switch (code) {
-                case NoToken:
-                    status = HttpStatus.UNAUTHORIZED_401;
-                    break;
-                case InconsistentToken:
-                    status = HttpStatus.FORBIDDEN_403;
-                    break;
-                case NotFound:
-                    status = HttpStatus.NOT_FOUND_404;
-                    break;
-                case Processing:
-                case Busy:
-                case UnitNoReady:
-                case UsageUnavailable:
-                    status = HttpStatus.SERVICE_UNAVAILABLE_503;
-                    break;
-                case Timeout:
-                    status = HttpStatus.GATEWAY_TIMEOUT_504;
-                    break;
-                case InvalidParameter:
-                case DataStructureError:
-                case InvalidData:
-                case FileError:
-                case IllegalOperation:
-                    status = HttpStatus.BAD_REQUEST_400;
-                    break;
-                default:
-                    status = HttpStatus.BAD_GATEWAY_502;
-            }
-            JSONObject error = new JSONObject().put("state", status).put("code", code.code)
-                    .put("message", code.name());
-            if (code == AIGCStateCode.Timeout && reservedStreamId != null) {
-                error.put("streamId", reservedStreamId);
-            }
-            this.respond(response, status, new JSONObject().put("error", error));
         }
 
         /**

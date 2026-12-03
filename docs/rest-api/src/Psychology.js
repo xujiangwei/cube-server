@@ -218,27 +218,10 @@
  *                 <p>提交后保存返回的报告 <code>sn</code>，调用“查询（获取）心理评测报告信息”获取进度与内容。<code>state=7</code> 或 <code>8</code> 时继续等待，<code>0</code> 时读取报告；其他值按状态说明处理。量表实例序号与报告序号分别保存。</p>
  *                 <p>需要完整报告时使用报告查询接口；只展示摘要或正文时可使用“获取报告指定部分信息”。长响应示例保留代表性指标，实际指标数量以返回结果为准。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {Object} attribute 受测者属性。（绘画评测用参数）
- * @apiBody {String} attribute.gender 受测者性别。（绘画评测用参数）
- * @apiBody {Number} attribute.age 受测者年龄。（绘画评测用参数）
- * @apiBody {String} attribute.language 指定报告使用的语言。支持的语言：
- *                                      <p><code>cn</code>：<span class="default-value">中文</span></p>
- *                                      <p><code>en</code>：<span class="default-value">英文</span></p>
- * @apiBody {Boolean} [attribute.strict] 是否使用严格模式，默认值：<code>false</code>。（绘画评测用参数）
- * @apiBody {String} [fileCode] 绘画文件的文件码。（绘画评测用参数）
- * @apiBody {Boolean} [adjust] 是否需要对绘画文件进行边界校准。（绘画评测用参数）
- * @apiBody {String} [theme] 推理绘画内容的主题（绘画评测用参数）。默认值：<code>Generic</code> 。支持的主题有：
- *                           <p><code>HTP</code>：<span class="default-value">房树人绘画</span></p>
- *                           <p><code>AS</code>：<span class="default-value">依恋类型</span></p>
- *                           <p><code>PIR</code>：<span class="default-value">雨中人绘画</span></p>
- *                           <p><code>TT</code>：<span class="default-value">树木绘画</span></p>
- *                           <p><code>SP</code>：<span class="default-value">自画像</span></p>
- * @apiBody {Number} [indicators] 允许推理的最大指标数量。默认值：<code>10</code>。（绘画评测用参数）
- * @apiBody {Number} [scaleSn] 量表的序号。（量表评测用参数）
- * 
- * @apiParamExample {json} 生成绘画评测报告请求示例
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/psychology/report/{token}
+ *
+ * @apiExample {json} 生成绘画评测报告请求示例
  *     {
  *         "theme": "HTP",
  *         "attribute": {
@@ -250,16 +233,37 @@
  *         "fileCode": "AIjoFDlzyphCHatmTRmoPMhxAwgEXFahaYVpazWLyZTGoySNYxVFBRNYpMsaGLDK",
  *         "adjust": false
  *     }
- * 
+ *
  * @apiParamExample {json} 生成量表评测报告请求示例
  *     {
  *         "scaleSn": 2960942553
  *     }
- * 
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {Object} [attribute] 受测者属性。提交 fileCode 生成绘画报告时必填，量表报告只需 scaleSn。
+ * @apiBody {String} attribute.gender 受测者性别。（绘画评测用参数）
+ * @apiBody {Number} attribute.age 受测者年龄。（绘画评测用参数）
+ * @apiBody {String} [attribute.language=cn] 指定报告使用的语言。支持的语言：
+ *                                      <p><code>cn</code>：<span class="default-value">中文</span></p>
+ *                                      <p><code>en</code>：<span class="default-value">英文</span></p>
+ * @apiBody {Boolean} [attribute.strict] 是否使用严格模式，默认值：<code>false</code>。（绘画评测用参数）
+ * @apiBody {String} [fileCode] 绘画文件的文件码。（绘画评测用参数）
+ * @apiBody {Boolean} [adjust] 是否需要对绘画文件进行边界校准。（绘画评测用参数）
+ * @apiBody {String} [theme] 推理绘画内容的主题（绘画评测用参数）。默认值：<code>Generic</code> 。支持的主题有：
+ *                           <p><code>HTP</code>：<span class="default-value">房树人绘画</span></p>
+ *                           <p><code>AS</code>：<span class="default-value">依恋类型</span></p>
+ *                           <p><code>PIR</code>：<span class="default-value">雨中人绘画</span></p>
+ *                           <p><code>TT</code>：<span class="default-value">树木绘画</span></p>
+ *                           <p><code>SP</code>：<span class="default-value">自画像</span></p>
+ * @apiBody {Number} [indicators] 允许推理的最大指标数量。默认值为 <code>30</code>。（绘画评测用参数）
+ * @apiBody {Number} [scaleSn] 量表的序号。（量表评测用参数）
+ *
+ * @apiBody {String} [remark] 绘画报告的备注。仅提交 fileCode 时读取。
+ *
  * @apiUse Report_Response
- * 
- * @apiSuccessExample {json} 绘画评测报告应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 绘画评测报告应答示例（HTTP 200）
  *     {
  *         "sn": 1119207859,
  *         "contactId": 22003303,
@@ -291,10 +295,8 @@
  *             "md5": "5b6f68815e1eec83484d87128e2063fa"
  *         }
  *     }
- * 
  *
- * @apiSuccessExample {json} 量表评测报告应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 量表评测报告应答示例（HTTP 200）
  *     {
  *         "sn": 2960942553,
  *         "contactId": 22003303,
@@ -326,25 +328,11 @@
  *             }
  *         ]
  *     }
+ *
  * @apiError 400 参数错误。
  * @apiError 401 令牌错误。
  * @apiError 404 提交请求错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/psychology/report/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "theme": "HTP",
- *         "attribute": {
- *             "gender": "male",
- *             "age": 24,
- *             "language": "cn",
- *             "strict": false
- *         },
- *         "fileCode": "AIjoFDlzyphCHatmTRmoPMhxAwgEXFahaYVpazWLyZTGoySNYxVFBRNYpMsaGLDK",
- *         "adjust": false
- *     }
  */
 
 
@@ -354,19 +342,22 @@
  * @apiGroup Psychology
  * @apiVersion 1.0.0
  *
- * @apiDescription 查询报告生成进度与内容。提供 <code>sn</code> 查询单份报告；不提供 sn 时使用 <code>page</code>、<code>size</code>、<code>desc</code> 等参数分页查询，页码从 0 开始。
+ * @apiDescription 查询报告生成进度与内容。提供 <code>sn</code> 查询单份报告；不提供 sn 时传 <code>page</code> 和 <code>size</code> 查询已完成报告，页码从 0 开始。用 <code>type</code> 选择绘画或量表报告。
  *                 <p><code>state=7</code> 或 <code>8</code> 时继续查询，<code>0</code> 表示报告已就绪，其他值按状态说明处理。绘画报告与量表报告包含不同的结果字段，分别参考下方示例。</p>
  *                 <p>需要 Markdown 全文时设置 <code>markdown=true</code>。下方完成结果仅保留代表性条目；批量查询用于列表展示，详细内容按单份报告查询。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/psychology/report/{token}?sn=1119207859&markdown=true
  *
  * @apiParam {String} token 授权令牌。
  * 
  * @apiQuery {Number} [sn] 报告序号。与批量查询参数二选一使用。
  * @apiQuery {Boolean} [markdown] 是否包含 Markdown 格式的数据内容。默认值：<code>false</code>。
- * @apiQuery {Number} [page] 分页的页索引（批量查询）。
- * @apiQuery {Number} [size] 分页的页大小（批量查询）。
+ * @apiQuery {Number} [page] 从 0 开始的页索引。未指定 sn 时必填。量表列表原样返回该值。
+ * @apiQuery {Number} [size] 正整数，每页绘画报告条数。未指定 sn 时必填。当前量表列表返回全部匹配记录，客户端可自行分页。
  * @apiQuery {Boolean} [desc] 分页数据是否按照时间降序排序（批量查询），默认值：<code>true</code>。
- * @apiQuery {Number} [state] 报告状态（批量查询）。
- * 
+ * @apiQuery {String} [type=painting] 列表类型。<code>painting</code> 查询绘画报告，<code>scale</code> 查询量表报告。
+ *
  * @apiUse Report_Response
  * 
  * @apiSuccess {Number} total 查询条件的总记录数。
@@ -375,12 +366,11 @@
  * @apiSuccess {String} list.name 报告名称。
  * @apiSuccess {Number} list.state 报告状态，0 表示完成。
  * @apiSuccess {Number} list.timestamp 报告创建时间，Unix 毫秒时间戳。
- * @apiSuccess {Number} page 当前分页的页索引。
- * 
+ * @apiSuccess {Number} page 列表请求的页索引。
+ * @apiSuccess {Number} size 绘画列表为请求的每页条数，量表列表为已完成报告总数。
+ * @apiSuccess {String} type 列表使用的报告类型。
  *
- *
- * @apiSuccessExample {json} 应答示例-查询指定序号绘画报告
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例-查询指定序号绘画报告（HTTP 200）
  *     {
  *         "sn": 1119207859,
  *         "theme": "Generic",
@@ -704,8 +694,8 @@
  *         "markdown": "# 一般报告\n\n> 男    24岁\n> 2024-04-24 11:26:18...",
  *         "finishedTimestamp": 1713929183941
  *     }
- * @apiSuccessExample {json} 应答示例-查询指定序号绘画报告（正在生成报告）
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例-查询指定序号绘画报告（正在生成报告）（HTTP 200）
  *     {
  *         "sn": 1119207859,
  *         "contactId": 22003303,
@@ -737,11 +727,8 @@
  *             "md5": "5b6f68815e1eec83484d87128e2063fa"
  *         }
  *     }
- * 
  *
- *
- * @apiSuccessExample {json} 应答示例-查询指定序号量表报告
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例-查询指定序号量表报告（HTTP 200）
  *     {
  *         "sn": 2960942553,
  *         "contactId": 22003303,
@@ -774,9 +761,9 @@
  *         ]
  *     }
  *
- * @apiSuccessExample {json} 应答示例-批量查询结果
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例-批量查询结果（HTTP 200）
  *     {
+ *         "type": "painting",
  *         "total": 2,
  *         "page": 0,
  *         "list": [
@@ -813,15 +800,11 @@
  *             }
  *         ]
  *     }
+ *
  * @apiError 400 参数错误。
  * @apiError 401 令牌错误。
  * @apiError 404 提交请求错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/psychology/report/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?sn=1119207859&markdown=true
- *
- * @apiParamExample {http} 分页列出已完成报告
- *     GET http://211.157.179.37:7010/aigc/psychology/report/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?page=0&size=10&desc=true&state=0
  */
 
 
@@ -833,6 +816,9 @@
  *
  * @apiDescription 按需读取报告正文、摘要、分段内容或链接，适合按页面展示需要减少响应体积。<code>sn</code> 使用报告序号；至少将需要展示的内容开关设为 <code>true</code>。
  *                 <p>例如正文页使用 <code>content=true</code>，摘要卡片使用 <code>summary=true&amp;rating=true</code>。<code>state=7</code> 或 <code>8</code> 时继续等待，<code>0</code> 时读取所请求的内容；正文及部分说明采用 Markdown 格式。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/psychology/report/part/{token}?sn=1671400196&content=true&section=true
  *
  * @apiParam {String} token 授权令牌。
  * 
@@ -864,11 +850,8 @@
  * @apiSuccess {String} [summary] 报告摘要，格式：Markdown 。请求了 <code>summary</code> 时返回。
  * @apiSuccess {String} [rating] 评分、关注等级与建议，格式：Markdown。请求了 <code>rating</code> 时返回，内容按访问权限裁剪。
  * @apiSuccess {String} [link] 报告在线页面链接。请求了 <code>link</code> 时返回；链接指向 <code>/aigc/psychology/report/page</code>。
- * 
  *
- *
- * @apiSuccessExample {json} 正文与分段内容（代表性段落）
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 正文与分段内容（代表性段落）（HTTP 200）
  *     {
  *         "sn": 1671400196,
  *         "state": 0,
@@ -887,23 +870,18 @@
  *             }
  *         ]
  *     }
+ *
  * @apiError 400 参数错误。
  * @apiError 401 令牌错误。
  * @apiError 404 提交请求错误。
  *
- * @apiSuccessExample {json} 报告仍在处理
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 报告仍在处理（HTTP 200）
  *     {
  *         "sn": 1671400196,
  *         "state": 7,
  *         "timestamp": 1793322000000
  *     }
  *
- * @apiParamExample {http} 仅查询摘要与评级
- *     GET http://211.157.179.37:7010/aigc/psychology/report/part/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?sn=1671400196&summary=true&rating=true
- *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/psychology/report/part/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?sn=1671400196&content=true&section=true
  */
 
 
@@ -916,19 +894,21 @@
  * @apiDescription 尝试停止已提交、尚未开始生成的报告任务，<code>sn</code> 使用报告序号。适合用户在等待阶段取消任务。
  *                 <p>已经完成或已经开始生成的任务无法停止。调用后按应答状态更新界面，必要时再次查询报告，确认最终状态。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {Number} sn 报告的 SN 序号。
- * 
- * @apiParamExample {json} 请求示例
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/psychology/stop/{token}
+ *
+ * @apiExample {json} 按报告序号停止评测任务
  *     {
  *         "sn": 1119207859
  *     }
+ *
+ * @apiParam {String} token 授权令牌。
  * 
+ * @apiBody {Number} sn 报告的 SN 序号。
+ *
  * @apiUse Report_Response
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "sn": 1119207859,
  *         "contactId": 22003303,
@@ -965,13 +945,6 @@
  * @apiError 401 令牌错误。
  * @apiError 404 没有符合要求的报告任务。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/psychology/stop/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "sn": 1119207859
- *     }
  */
 
 
@@ -984,19 +957,21 @@
  * @apiDescription 检测图像是否是绘画。该检测接口通过计算机视觉技术检测图像，用于预检测用户上传的图像数据是否符合绘画图像要求，排除用户上传了其他照片或者空白绘画等情况。
  *                 <br/>需要注意的是该接口并不能绝对准确检测出图像是否符合绘画要求。
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {String} fileCode 文件码。
- * 
- * @apiParamExample {json} 请求示例
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/psychology/check/{token}
+ *
+ * @apiExample {json} 判断已上传的图片是否为绘画
  *     {
  *         "fileCode": "qxplztvpmoyuZatmTRmoPMfHOGKuNPWnEGRNMDgzmHVuWySNYxZRHhHYrSMcuNLq"
  *     }
+ *
+ * @apiParam {String} token 授权令牌。
  * 
+ * @apiBody {String} fileCode 文件码。
+ *
  * @apiSuccess {Boolean} result 文件是否是绘画图像。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "result": true
  *     }
@@ -1005,13 +980,6 @@
  * @apiError 401 令牌错误。
  * @apiError 404 提交请求错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/psychology/check/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "fileCode": "qxplztvpmoyuZatmTRmoPMfHOGKuNPWnEGRNMDgzmHVuWySNYxZRHhHYrSMcuNLq"
- *     }
  */
 
 
@@ -1024,24 +992,13 @@
  * @apiDescription 调整已生成绘画报告的关注等级。<code>sn</code> 使用报告序号；提供 <code>attention</code> 时设置指定等级，省略时重新计算关注等级。
  *                 <p>本接口用于关注等级调整。成功后返回更新后的报告数据，展示时读取 <code>attention.level</code> 与 <code>attention.desc</code>，按需重新查询报告页面。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {Number} sn 待操作报告序号。
- * @apiBody {Number} [attention] 指定报告的关注等级数据。不设置该数据时，将重新进行计算关注等级。
- *                               关注等级，从高到低依次为：<code>3</code>、<code>2</code>、<code>1</code>、<code>0</code>，
- *                               依次对应<span class="default-value">特殊关注</span>、<span class="default-value">重点关注</span>、
- *                               <span class="default-value">一般关注</span>和<span class="default-value">无需关注</span>。
- * 
- * @apiParamExample {json} 请求示例
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/psychology/report/reset/{token}
+ *
+ * @apiExample {json} 按报告序号重新计算指定部分
  *     {
  *         "sn": 3245827114
  *     }
- * 
- * @apiUse Report_Response
- * 
- * @apiError 400 参数错误。
- * @apiError 401 令牌错误。
- * @apiError 404 提交请求错误。
  *
  * @apiParamExample {json} 设置为一般关注
  *     {
@@ -1049,8 +1006,21 @@
  *         "attention": 1
  *     }
  *
- * @apiSuccessExample {json} 更新后的报告（代表性结果字段）
- *     HTTP/1.1 200 OK
+ * @apiParam {String} token 授权令牌。
+ * 
+ * @apiBody {Number} sn 待操作报告序号。
+ * @apiBody {Number} [attention] 指定报告的关注等级数据。不设置该数据时，将重新进行计算关注等级。
+ *                               关注等级，从高到低依次为：<code>3</code>、<code>2</code>、<code>1</code>、<code>0</code>，
+ *                               依次对应<span class="default-value">特殊关注</span>、<span class="default-value">重点关注</span>、
+ *                               <span class="default-value">一般关注</span>和<span class="default-value">无需关注</span>。
+ *
+ * @apiUse Report_Response
+ * 
+ * @apiError 400 参数错误。
+ * @apiError 401 令牌错误。
+ * @apiError 404 提交请求错误。
+ *
+ * @apiSuccessExample {json} 更新后的报告（代表性结果字段）（HTTP 200）
  *     {
  *         "sn": 3245827114,
  *         "theme": "Generic",
@@ -1072,13 +1042,6 @@
  *         "finishedTimestamp": 1713929183941
  *     }
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/psychology/report/reset/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "sn": 3245827114
- *     }
  */
 
 
@@ -1091,6 +1054,9 @@
  * @apiDescription 查询可供生成的量表名称与显示名，适合构建量表选择页面。
  *                 <p>将清单中的 <code>name</code> 传给“生成量表”；清单里的名称与生成后返回的实例 <code>sn</code> 用途不同。</p>
  *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/psychology/scales/{token}
+ *
  * @apiParam {String} token 授权令牌。
  * 
  * @apiSuccess {Number} total 总数量。
@@ -1099,9 +1065,8 @@
  * @apiSuccess {String} list.displayName 量表显示名称。
  * @apiSuccess {Number} list.sn 量表序号。
  * @apiSuccess {Number} list.timestamp 量表创建时的时间戳。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "total": 1,
  *         "list": [{
@@ -1116,8 +1081,6 @@
  * @apiError 401 令牌错误。
  * @apiError 404 数据错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/psychology/scales/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
  */
 
 
@@ -1130,24 +1093,25 @@
  * @apiDescription 选择量表名称，并提供受测人年龄与性别，创建一次作答所用的量表实例。量表名应来自“获取可用的量表清单”。
  *                 <p>保存返回的实例 <code>sn</code>，按 <code>sections[].questions[]</code> 渲染题目与选项，使用“提交量表的答题卡”保存作答。示例保留一个章节中的一道题，真实题目与选项数量以实际返回为准。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {String} name 指定量表名。
- * @apiBody {String} gender 受测人性别。
- * @apiBody {Number} age 受测人年龄。
- * 
- * @apiParamExample {json} 请求示例
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/psychology/scales/{token}
+ *
+ * @apiExample {json} 为受测人生成量表实例
  *     {
  *         "name": "P-91",
  *         "gender": "male",
  *         "age": 29
  *     }
- * 
- * @apiUse Scale_Response
- * 
  *
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ * @apiParam {String} token 授权令牌。
+ * 
+ * @apiBody {String} name 指定量表名。
+ * @apiBody {String} gender 受测人性别。
+ * @apiBody {Number} age 受测人年龄。
+ *
+ * @apiUse Scale_Response
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "sn": 613095974,
  *         "name": "P-91",
@@ -1188,19 +1152,11 @@
  *             }
  *         ]
  *     }
+ *
  * @apiError 400 参数错误。
  * @apiError 401 令牌错误。
  * @apiError 404 数据错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/psychology/scales/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "name": "P-91",
- *         "gender": "male",
- *         "age": 29
- *     }
  */
 
 
@@ -1213,15 +1169,16 @@
  * @apiDescription 通过量表实例序号 <code>sn</code> 读取题目、选项和已经保存的作答，用于继续答题或回看结果。
  *                 <p>用选项的 <code>chosen</code> 恢复选择状态；存在 <code>result</code> 时检查 <code>result.complete</code>，再展示计算结果。示例保留一个章节中的一道题，真实数据应遍历全部章节与题目。</p>
  *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/psychology/scale/{token}?sn=613095974
+ *
  * @apiParam {String} token 授权令牌。
  * 
  * @apiQuery {Number} sn 已生成的量表实例的序号。
  * 
  * @apiUse Scale_Response
- * 
  *
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "sn": 613095974,
  *         "name": "P-91",
@@ -1263,8 +1220,7 @@
  *         ]
  *     }
  *
- * @apiSuccessExample {json} 应答示例-带评测结果数据
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例-带评测结果数据（HTTP 200）
  *     {
  *         "sn": 613095974,
  *         "name": "P-91",
@@ -1343,12 +1299,11 @@
  *             }
  *         }
  *     }
+ *
  * @apiError 400 参数错误。
  * @apiError 401 令牌错误。
  * @apiError 404 数据错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/psychology/scale/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?sn=613095974
  */
 
 
@@ -1362,16 +1317,10 @@
  *                 <p>可以提交部分答案，<code>complete=false</code> 表示尚未答完，此时不生成完整计算结果；收集全部题目答案后再确认 <code>complete=true</code>。题目与选项须以实际量表为准，示例中的三题仅展示提交格式。</p>
  *                 <p>完整作答后如需生成文字报告，再调用“生成心理评测报告”，传入量表实例序号；报告接口返回新的报告序号，用它查询报告。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {Number} sn 量表实例的序号。
- * @apiBody {Array} answers 答题卡答案列表。
- * @apiBody {Number} answers.sn 答案序号。
- * @apiBody {String} answers.choice 该答案被选中的答案代码。
- * 
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/psychology/scale/{token}
  *
- *
- * @apiParamExample {json} 部分作答：前三题的提交格式
+ * @apiExample {json} 部分作答：前三题的提交格式
  *     {
  *         "sn": 613095974,
  *         "answers": [
@@ -1389,6 +1338,14 @@
  *             }
  *         ]
  *     }
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {Number} sn 量表实例的序号。
+ * @apiBody {Array} answers 答题卡答案列表。
+ * @apiBody {Number} answers.sn 答案序号。
+ * @apiBody {String} answers.choice 该答案被选中的答案代码。
+ *
  * @apiSuccess {Boolean} complete 是否已完成答题。
  * @apiSuccess {String} [content] 测验结果内容描述。
  * @apiSuccess {Object} [score] 量表相关项计分。
@@ -1402,11 +1359,8 @@
  *                                          <p><code>3</code>：<span class="default-value">中度</span></p>
  *                                          <p><code>4</code>：<span class="default-value">重度</span></p>
  * @apiSuccess {String} [score.level.prefix] 相关项得分的等级前缀。
- * 
  *
- *
- * @apiSuccessExample {json} 全部作答后的结果结构（分值因子节选）
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 全部作答后的结果结构（分值因子节选）（HTTP 200）
  *     {
  *         "complete": true,
  *         "content": "* 略有躯体化症状...",
@@ -1453,37 +1407,16 @@
  *             }
  *         }
  *     }
+ *
  * @apiError 400 参数错误。
  * @apiError 401 令牌错误。
  * @apiError 404 数据错误。
  *
- * @apiSuccessExample {json} 尚未完成全部题目
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 尚未完成全部题目（HTTP 200）
  *     {
  *         "complete": false
  *     }
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/psychology/scale/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "sn": 613095974,
- *         "answers": [
- *             {
- *                 "sn": 1,
- *                 "choice": "A"
- *             },
- *             {
- *                 "sn": 2,
- *                 "choice": "B"
- *             },
- *             {
- *                 "sn": 3,
- *                 "choice": "B"
- *             }
- *         ]
- *     }
  */
 
 
@@ -1496,11 +1429,39 @@
  * @apiDescription 与模型进行互动对话，对话可以关联数据和上下文进行子任务推理。
  *                 该接口用于通用场景时需要填写 <code>relation</code> 参数。参数 <code>relations</code> 为兼容爱心理平台的旧参数，建议使用 <code>relation</code> 。
  *                 <p>请求体的 <code>relations</code> 是该接口的分支开关：提交数组则走旧通道；不提交数组时必须提供 <code>relation</code>（可为 <code>{}</code>），否则直接返回 <code>400</code> 。</p>
- * 
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/psychology/converse/{token}
+ *
+ * @apiExample {json} 兼容旧版关联列表，围绕已有报告继续对话
+ *     {
+ *         "channelCode": "mnxRSaLdPuHEVaKA",
+ *         "relations": [
+ *             {
+ *                 "name": "张伟",
+ *                 "reportSn": 3694234996
+ *             }
+ *         ],
+ *         "query": "这个人目前的状态对工作有什么影响？"
+ *     }
+ *
+ * @apiParamExample {json} 关联既有报告和绘画，继续心理分析对话
+ *     {
+ *         "channelCode": "mnxRSaLdPuHEVaKA",
+ *         "relation": {
+ *             "name": "典韦",
+ *             "reportSn": "3694234996"
+ *         },
+ *         "context": {
+ *             "strategy": "yunbao_for_counseling"
+ *         },
+ *         "query": "画里能看出什么心理状态"
+ *     }
+ *
  * @apiParam {String} token 授权令牌。
  * 
  * @apiQuery {Boolean} [stream] 是否以流式方式输出。设置该参数（任意值）后，响应体为逐行 JSON 片段，每行是一个完整的应答对象，最后一行 <code>answer</code> 为全文；未设置时返回单个完整 JSON 。
- * 
+ *
  * @apiBody {String} channelCode 会话频道码。同时接受 <code>channel</code> 作为别名。
  * @apiBody {Array}  [relations] 报告相关数据列表。用于兼容爱心理平台。
  * @apiBody {String} [relations.name] 报告对应的人名。
@@ -1516,32 +1477,7 @@
  * @apiBody {Number} [relation.comprehensiveReportSn] 对话关联的综合型报告序号。
  * @apiBody {Number} [relation.uid] 对话关联的用户ID 。有效用户才能触发子任务模式。
  * @apiBody {String} query 对话内容。
- * 
- * @apiParamExample {json} 请求示例（已过时）
- *     {
- *         "channelCode": "mnxRSaLdPuHEVaKA",
- *         "relations": [
- *             {
- *                 "name": "张伟",
- *                 "reportSn": 3694234996
- *             }
- *         ],
- *         "query": "这个人目前的状态对工作有什么影响？"
- *     }
- * 
- * @apiParamExample {json} 请求示例
- *     {
- *         "channelCode": "mnxRSaLdPuHEVaKA",
- *         "relation": {
- *             "name": "典韦",
- *             "reportSn": "3694234996"
- *         },
- *         "context": {
- *             "strategy": "yunbao_for_counseling"
- *         },
- *         "query": "画里能看出什么心理状态"
- *     }
- * 
+ *
  * @apiSuccess {Number} sn 本次对话的序列号。
  * @apiSuccess {String} answer 问题的答案。
  * @apiSuccess {String} unit 参与此次对话的模型。
@@ -1582,9 +1518,8 @@
  * @apiSuccess {Number} context.resources.payload.attachments.id 附件的ID，例如：绘画报告的序号。
  * @apiSuccess {String} context.resources.payload.attachments.type 附件类型。
  *                                                                 <p><code>PsychologyReport</code>：<span class="default-value">心理学报告</span></p>
- * 
- * @apiSuccessExample {json} 一般应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 一般应答示例（HTTP 200）
  *     {
  *         "sn": 849831725,
  *         "answer": "对于轻度抑郁的人...",
@@ -1604,9 +1539,8 @@
  *             "timestamp": 1719745912529
  *         }
  *     }
- * 
- * @apiSuccessExample {json} 具备上下文的应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 具备上下文的应答示例（HTTP 200）
  *     {
  *         "date": "2025-02-03 14:20:11",
  *         "unit": "AiXinLi",
@@ -1633,9 +1567,8 @@
  *         ],
  *         "timestamp": 1738563611198
  *     }
- * 
- * @apiSuccessExample {json} 进行子任务推理应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 进行子任务推理应答示例（HTTP 200）
  *     {
  *         "date": "2025-02-03 14:32:04",
  *         "unit": "AiXinLi",
@@ -1687,20 +1620,6 @@
  * @apiError 401 令牌错误。
  * @apiError 404 数据错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/psychology/converse/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "channelCode": "mnxRSaLdPuHEVaKA",
- *         "relations": [
- *             {
- *                 "name": "张伟",
- *                 "reportSn": 3694234996
- *             }
- *         ],
- *         "query": "这个人目前的状态对工作有什么影响？"
- *     }
  */
 
 
@@ -1713,21 +1632,10 @@
  * @apiDescription 根据主题组织多份受测信息，生成综合测评内容。按主题要求提供绘画与选项等数据，参与人的姓名、属性、文件码和选择应各自对应。
  *                 <p>保存本接口返回的任务 <code>sn</code>，调用对应的查询接口获取结果。该任务序号与源绘画报告、量表实例的序号分别保存，查询时不要混用。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {String} theme 测评主题。
- *                         <p><code>SRBC</code>：<span class="default-value">《心画·双生》——伴侣潜意识关系投射测评</span></p>
- * @apiBody {Array}  comprehensives 参与测评的受测人数组。
- * @apiBody {String} comprehensives.name 受测人名称。此参数用于区别不同受测人，按照脱敏原则不建议使用受测人姓名。
- * @apiBody {String} [comprehensives.role] 受测人在测评里的角色。根据不同测试的选填参数。
- * @apiBody {Object} comprehensives.attribute 受测人基本属性信息。
- * @apiBody {String} comprehensives.attribute.gender 受测人性别。男性：<code>male</code>，女性：<code>female</code>。
- * @apiBody {Number} comprehensives.attribute.age 受测人年龄。
- * @apiBody {Array}  [comprehensives.fileCodes] 受测人的关联文件的文件码数组。与参数<code>fileUrls</code>二选一使用。
- * @apiBody {Array}  [comprehensives.fileUrls] 受测人的关联文件的文件链接数组。与参数<code>fileCodes</code>二选一使用。
- * @apiBody {Array}  comprehensives.choices 受测人的相关关键词数组。
- * 
- * @apiParamExample {json} 请求示例
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/psychology/comprehensive/{token}
+ *
+ * @apiExample {json} 提交综合型主题测评
  *     {
  *         "theme": "SRBC",
  *         "comprehensives": [{
@@ -1756,7 +1664,21 @@
  *             ]
  *         }]
  *     }
- * 
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {String} theme 测评主题。
+ *                         <p><code>SRBC</code>：<span class="default-value">《心画·双生》——伴侣潜意识关系投射测评</span></p>
+ * @apiBody {Array}  comprehensives 参与测评的受测人数组。
+ * @apiBody {String} comprehensives.name 受测人名称。此参数用于区别不同受测人，按照脱敏原则不建议使用受测人姓名。
+ * @apiBody {String} [comprehensives.role] 受测人在测评里的角色。根据不同测试的选填参数。
+ * @apiBody {Object} comprehensives.attribute 受测人基本属性信息。
+ * @apiBody {String} comprehensives.attribute.gender 受测人性别。男性：<code>male</code>，女性：<code>female</code>。
+ * @apiBody {Number} comprehensives.attribute.age 受测人年龄。
+ * @apiBody {Array}  [comprehensives.fileCodes] 受测人的关联文件的文件码数组。与参数<code>fileUrls</code>二选一使用。
+ * @apiBody {Array}  [comprehensives.fileUrls] 受测人的关联文件的文件链接数组。与参数<code>fileCodes</code>二选一使用。
+ * @apiBody {Array}  comprehensives.choices 受测人的相关关键词数组。
+ *
  * @apiSuccess {Number} sn 任务的报告序号。
  * @apiSuccess {String} theme 测评主题。
  * @apiSuccess {Number} state 任务状态码：
@@ -1766,9 +1688,14 @@
  * @apiSuccess {Number} timestamp 任务时间戳。
  * @apiSuccess {Boolean} finished 任务是否已结束。
  * @apiSuccess {Array} comprehensives 参与测评的受测人数组。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccess {Number} elapsed 已累计的推理耗时，单位为毫秒。
+ * @apiSuccess {String} [summary] 完成后返回的摘要。
+ * @apiSuccess {Object[]} sections 已生成的章节；提交时可能为空。章节字段与同接口的查询响应一致。
+ * @apiSuccess {String} sections.title 章节标题。
+ * @apiSuccess {String[]} sections.contents 章节正文的段落数组。
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "sn": 560158024,
  *         "state": 7,
@@ -1843,45 +1770,6 @@
  * @apiError 401 令牌无效。
  * @apiError 403 参数格式错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/psychology/comprehensive/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "theme": "SRBC",
- *         "comprehensives": [
- *             {
- *                 "name": "受测人1",
- *                 "attribute": {
- *                     "gender": "male",
- *                     "age": 29
- *                 },
- *                 "fileCodes": [
- *                     "nspmAGrMYphCHatmTRmoPMvlSKqyfJCpOEZzctsvcLDQyIwNMRlhLlNItGGkETJq"
- *                 ],
- *                 "choices": [
- *                     "战场",
- *                     "旋律",
- *                     "影子"
- *                 ]
- *             },
- *             {
- *                 "name": "受测人2",
- *                 "attribute": {
- *                     "gender": "female",
- *                     "age": 26
- *                 },
- *                 "fileCodes": [
- *                     "suuAxsWMYphCHatmTRmoPMvlSKqyfJCpOEZzctsvcNTcgsejcbxLVXxWpKMaQHXS"
- *                 ],
- *                 "choices": [
- *                     "港湾",
- *                     "灯火",
- *                     "影子"
- *                 ]
- *             }
- *         ]
- *     }
  */
 
 /**
@@ -1892,6 +1780,9 @@
  *
  * @apiDescription 查询对应执行接口创建的生成任务，<code>sn</code> 使用该执行接口返回的任务序号。
  *                 <p><code>state=7</code> 或 <code>8</code> 时稍后重查；<code>state=0</code> 时展示生成内容，其他值按任务异常处理。长响应示例保留代表性章节，实际展示应遍历全部返回内容。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/psychology/comprehensive/{token}?sn=782225854
  *
  * @apiParam {String} token 授权令牌。
  * 
@@ -1950,10 +1841,8 @@
  * @apiSuccess {String} comprehensives.scales.instruction 量表指导语。
  * @apiSuccess {Number} comprehensives.scales.sn 量表序号。
  * @apiSuccess {Number} comprehensives.scales.timestamp 量表创建时的时间戳。
- * 
  *
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "sn": 782225854,
  *         "theme": "SRBC",
@@ -2167,12 +2056,11 @@
  *             }
  *         ]
  *     }
+ *
  * @apiError 400 系统故障。
  * @apiError 401 令牌无效。
  * @apiError 403 参数格式错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/psychology/comprehensive/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?sn=782225854
  */
 
 
@@ -2184,6 +2072,20 @@
  *
  * @apiDescription 根据绘画生成指定分析指标的文字报告。先上传绘画取得 fileCode，提供受测属性 attribute、绘画主题 theme 与模板名 templateName；例如 depression 模板用于抑郁倾向分析。
  *                 <p>保存本接口返回的任务 <code>sn</code>，调用对应的查询接口获取结果。该任务序号与源绘画报告、量表实例的序号分别保存，查询时不要混用。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/psychology/template/{token}
+ *
+ * @apiExample {json} 按模板和指定指标提交报告生成任务
+ *     {
+ *         "attribute": {
+ *             "age": 31,
+ *             "gender": "male"
+ *         },
+ *         "theme": "HTP",
+ *         "templateName": "depression",
+ *         "fileCode": "ntpmAGrMYphCHatmTRmoPMvlSKqyfJCpOEZzSvkveLDQyIwNMRlhLlNItGGkEJLi"
+ *     }
  *
  * @apiParam {String} token 授权令牌。
  * 
@@ -2204,18 +2106,7 @@
  * @apiBody {Boolean} [structured] 是否结构化输出结果。默认值：<code>false</code>。
  * @apiBody {String} [fileCode] 指定绘画文件的文件码。与参数<code>fileUrl</code>二选一使用。
  * @apiBody {String} [fileUrl] 指定绘画文件的文件链接。与参数<code>fileCode</code>二选一使用。
- * 
- * @apiParamExample {json} 请求示例
- *     {
- *         "attribute": {
- *             "age": 31,
- *             "gender": "male"
- *         },
- *         "theme": "HTP",
- *         "templateName": "depression",
- *         "fileCode": "ntpmAGrMYphCHatmTRmoPMvlSKqyfJCpOEZzSvkveLDQyIwNMRlhLlNItGGkEJLi"
- *     }
- * 
+ *
  * @apiSuccess {Number} sn 推理任务的报告序号。
  * @apiSuccess {Object} attribute 受测人信息。
  * @apiSuccess {Number} attribute.age 受测人年龄。
@@ -2223,9 +2114,8 @@
  * @apiSuccess {String} theme 推理使用的绘画测评主题。
  * @apiSuccess {String} templateName 指标模板。
  * @apiSuccess {String} fileCode 绘画文件的文件码。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "sn": 985740654,
  *         "attribute": {
@@ -2241,19 +2131,6 @@
  * @apiError 401 令牌无效。
  * @apiError 403 参数格式错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/psychology/template/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "attribute": {
- *             "age": 31,
- *             "gender": "male"
- *         },
- *         "theme": "HTP",
- *         "templateName": "depression",
- *         "fileCode": "ntpmAGrMYphCHatmTRmoPMvlSKqyfJCpOEZzSvkveLDQyIwNMRlhLlNItGGkEJLi"
- *     }
  */
 
 /**
@@ -2264,6 +2141,9 @@
  *
  * @apiDescription 查询对应执行接口创建的生成任务，<code>sn</code> 使用该执行接口返回的任务序号。
  *                 <p><code>state=7</code> 或 <code>8</code> 时稍后重查；<code>state=0</code> 时展示生成内容，其他值按任务异常处理。长响应示例保留代表性章节，实际展示应遍历全部返回内容。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/psychology/template/{token}?sn=985740654
  *
  * @apiParam {String} token 授权令牌。
  * 
@@ -2287,9 +2167,8 @@
  * @apiSuccess {Array}  [paragraphs] 内容段落数组。
  * @apiSuccess {String} [paragraphs.title] 内容段落标题。
  * @apiSuccess {String} [paragraphs.content] 内容段落文本内容。
- * 
- * @apiSuccessExample {json} 应答示例（正在处理）
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（正在处理）（HTTP 200）
  *     {
  *         "sn": 985740654,
  *         "templateName": "depression",
@@ -2298,9 +2177,8 @@
  *         "timestamp": 1775264371165,
  *         "title": "内心的风景-潜意识情绪与抑郁倾向测评"
  *     }
- * 
- * @apiSuccessExample {json} 应答示例（非结构化输出）
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（非结构化输出）（HTTP 200）
  *     {
  *         "sn": 985740654,
  *         "templateName": "depression",
@@ -2314,9 +2192,8 @@
  *             "content": "您的内心风景画像是： **暮秋落叶之树**\n\n## 状态解析（你的内心现在是什么样）\n\n从您的绘画作品中，我们可以看到一棵在暮秋时节的树，树干依然挺拔，但叶子已经开始变黄、掉落，甚至果实也显得有些干瘪。这幅画面反映出您目前的心理状态处于一种“心累”的状态..."
  *         }]
  *     }
- * 
- * @apiSuccessExample {json} 应答示例（结构化输出）
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（结构化输出）（HTTP 200）
  *     {
  *         "sn": 2051922769,
  *         "templateName": "anxiety",
@@ -2342,6 +2219,4 @@
  * @apiError 401 令牌无效。
  * @apiError 403 参数格式错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/psychology/template/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?sn=985740654
  */

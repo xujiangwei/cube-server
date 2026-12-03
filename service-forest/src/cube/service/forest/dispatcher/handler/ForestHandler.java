@@ -28,21 +28,23 @@ import java.nio.charset.StandardCharsets;
  * The dedicated endpoint preserves business errors and performs normal gateway authentication.
  */
 public final class ForestHandler extends ContextHandler {
-    public ForestHandler(boolean detect) {
-        super(detect ? "/aigc/forest/detect" : "/aigc/forest/capability");
-        setHandler(new Handler(detect));
+    public ForestHandler(String endpoint, String action) {
+        super("/aigc/forest/" + endpoint);
+        setHandler(new Handler(action));
     }
 
     private static final class Handler extends AIGCHandler {
-        private final boolean detect;
+        private final String action;
+        private final boolean analysis;
 
-        Handler(boolean detect) {
-            this.detect = detect;
+        Handler(String action) {
+            this.action = action;
+            this.analysis = !ForestModule.CAPABILITY.equals(action);
         }
 
         @Override
         public void doPost(HttpServletRequest request, HttpServletResponse response) {
-            if (!detect) {
+            if (!analysis) {
                 fail(response, 405, 1, "Use GET for capability");
                 return;
             }
@@ -51,8 +53,8 @@ public final class ForestHandler extends ContextHandler {
 
         @Override
         public void doGet(HttpServletRequest request, HttpServletResponse response) {
-            if (detect) {
-                fail(response, 405, 1, "Use POST for detection");
+            if (analysis) {
+                fail(response, 405, 1, ForestModule.SEGMENT.equals(action) ? "Use POST for segmentation" : "Use POST for detection");
                 return;
             }
             invoke(request, response);
@@ -87,10 +89,9 @@ public final class ForestHandler extends ContextHandler {
                 return;
             }
             try {
-                JSONObject body = detect ? readJson(request) : new JSONObject();
-                Packet reply = manager.syncModuleRequest(token, ForestModule.NAME,
-                        detect ? ForestModule.DETECT : ForestModule.CAPABILITY,
-                        detect ? ForestConfig.UNIT : null, body, 90000);
+                JSONObject body = analysis ? readJson(request) : new JSONObject();
+                Packet reply = manager.syncModuleRequest(token, ForestModule.NAME, action,
+                        analysis ? ForestConfig.UNIT : null, body, 90000);
                 int code = Packet.extractCode(reply);
                 JSONObject payload = Packet.extractDataPayload(reply);
                 int http = ForestDetectionService.httpStatus(code);

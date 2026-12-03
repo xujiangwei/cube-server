@@ -12,6 +12,25 @@
  *                 <p>默认异步提交。保存应答中的 <code>queryCode</code>，调用“自动语音识别结果查询”，将其填入查询参数 <code>qc</code>。<code>stateCode=7</code> 时继续等待，<code>0</code> 时读取 <code>result.text</code>；其他值按任务异常处理。</p>
  *                 <p>需要本次请求等待结果时设置 <code>sync=true</code>，并为长音频预留更长的客户端超时时间；仍应检查返回状态。同一文件需要重新识别时设置 <code>reset=true</code>。</p>
  *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/speech/recognition/{token}
+ *
+ * @apiExample {json} 提交语音转写（文件码，异步返回查询码）
+ *     {
+ *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx"
+ *     }
+ *
+ * @apiParamExample {json} 提交语音转写（音频 URL，异步返回查询码）
+ *     {
+ *         "fileUrl": "https://mysite.com/files/2025/10/speech_8731.mp3"
+ *     }
+ *
+ * @apiParamExample {json} 提交语音转写（文件码，同步等待结果）
+ *     {
+ *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx",
+ *         "sync": true
+ *     }
+ *
  * @apiParam {String} token 授权令牌。
  *
  * @apiBody {String} [fileCode] 音频文件的文件码。与<code>fileUrl</code>参数二选一。
@@ -19,22 +38,6 @@
  * @apiBody {Boolean} [sync] 是否同步返回识别结果。默认值：<code>false</code>。
  * @apiBody {Boolean} [reset] 当该参数设置为<code>true</code>时将忽略之前该文件的识别数据，重新执行识别。默认值：<code>false</code>。
  *
- *
- * @apiParamExample {json} 请求示例（使用文件码）
- *     {
- *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx"
- *     }
- * @apiParamExample {json} 请求示例（使用文件链接）
- *     {
- *         "fileUrl": "https://mysite.com/files/2025/10/speech_8731.mp3"
- *     }
- *
- *
- * @apiParamExample {json} 同步请求示例（使用文件码）
- *     {
- *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx",
- *         "sync": true
- *     }
  * @apiSuccess {String} [queryCode] 操作查询码。同步模式下不返回该字段。
  * @apiSuccess {Number} stateCode 操作状态码。
  * @apiSuccess {Number} timestamp 提交任务执行时的时间戳。
@@ -63,18 +66,14 @@
  * @apiSuccess {String} [result.file.externalURL] 文件的外部来源地址。
  * @apiSuccess {Object} [result.file.context] 业务自定义键值对象，键为字符串，值可为任意 JSON 值；无固定子字段，例如 {"scene":"inspection"}。
  *
- * @apiSuccessExample {json} 应答示例（正在识别）
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例（正在识别）（HTTP 200）
  *     {
  *         "queryCode": "GmrPWzCNNlbWlIipqBhdNIkpNgbicouP",
  *         "stateCode": 7,
  *         "timestamp": 1683613816824
  *     }
- * 
  *
- *
- * @apiSuccessExample {json} 应答示例（识别结果）
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例（识别结果）（HTTP 200）
  *     {
  *         "stateCode": 0,
  *         "timestamp": 1683613816824,
@@ -109,18 +108,12 @@
  *         },
  *         "queryCode": "GmrPWzCNNlbWlIipqBhdNIkpNgbicouP"
  *     }
+ *
  * @apiError 400 系统故障。
  * @apiError 401 令牌无效。
  * @apiError 403 参数格式错误。
  * @apiError 404 参数错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/speech/recognition/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx"
- *     }
  */
 
 
@@ -133,9 +126,12 @@
  * @apiDescription 查询已提交的语音转写任务。<code>qc</code> 使用提交接口返回的 <code>queryCode</code>，请保留原值。
  *                 <p><code>stateCode=7</code> 表示尚未完成，可间隔数秒重查；<code>0</code> 表示完成，从 <code>result.text</code> 读取全文，从 <code>result.words</code> 读取分词。<code>duration</code> 的单位为秒，<code>elapsed</code> 的单位为毫秒。HTTP 404 表示未找到任务，应检查查询码。</p>
  *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/speech/recognition/{token}?qc=GmrPWzCNNlbWlIipqBhdNIkpNgbicouP
+ *
  * @apiParam {String} token 授权令牌。
  *
- * @apiQuery {String} qc 待查询任务的查询码，即提交任务时返回的 <code>queryCode</code> 。同时接受 <code>code</code> 作为别名。
+ * @apiQuery {String} qc 提交接口返回的 queryCode。可用 <code>code</code> 作为兼容参数名。
  *
  * @apiSuccess {String} queryCode 操作查询码。
  * @apiSuccess {Number} stateCode 操作状态码。
@@ -167,18 +163,14 @@
  * @apiSuccess {String} [result.file.externalURL] 文件的外部来源地址。
  * @apiSuccess {Object} [result.file.context] 业务自定义键值对象，键为字符串，值可为任意 JSON 值；无固定子字段，例如 {"scene":"inspection"}。
  *
- * @apiSuccessExample {json} 应答示例（正在识别）
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例（正在识别）（HTTP 200）
  *     {
  *         "queryCode": "GmrPWzCNNlbWlIipqBhdNIkpNgbicouP",
  *         "stateCode": 7,
  *         "timestamp": 1683613816824
  *     }
- * 
  *
- *
- * @apiSuccessExample {json} 应答示例（识别结果）
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例（识别结果）（HTTP 200）
  *     {
  *         "queryCode": "GmrPWzCNNlbWlIipqBhdNIkpNgbicouP",
  *         "stateCode": 0,
@@ -213,13 +205,12 @@
  *             }
  *         }
  *     }
+ *
  * @apiError 400 系统故障。
  * @apiError 401 令牌无效。
  * @apiError 403 参数格式错误。
  * @apiError 404 未找到指定文件的识别任务。
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/speech/recognition/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?qc=GmrPWzCNNlbWlIipqBhdNIkpNgbicouP
  */
 
 
@@ -233,21 +224,24 @@
  *                 <p>提交成功后保存 <code>queryCode</code>，调用“说话者语音多态识别结果查询”，将其填入 <code>qc</code>。任务耗时与音频长度有关，处理期间复用查询接口；需要重新分析同一文件时设置 <code>reset=true</code>。</p>
  *                 <p>失败任务再次提交时会重新执行，无需设置 reset。只有在途任务和有效的成功结果会被复用；未发现具有说话人分离能力的服务端点时返回 HTTP 503。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {String} [fileCode] 语音文件的文件码。与<code>fileUrl</code>参数二选一。
- * @apiBody {String} [fileUrl] 语音文件的链接。与<code>fileCode</code>参数二选一。
- * @apiBody {Boolean} [reset] 当该参数设置为<code>true</code>时将忽略之前该文件的识别数据，重新执行识别。默认值：<code>false</code>。
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/speech/diarization/{token}
  *
- *
- * @apiParamExample {json} 请求示例（使用文件码）
+ * @apiExample {json} 提交说话者分析（文件码，异步返回查询码）
  *     {
  *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx"
  *     }
- * @apiParamExample {json} 请求示例（使用文件链接）
+ *
+ * @apiParamExample {json} 提交说话者分析（音频 URL，异步返回查询码）
  *     {
  *         "fileUrl": "https://mysite.com/files/2025/10/speech_8731.mp3"
  *     }
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {String} [fileCode] 语音文件的文件码。与<code>fileUrl</code>参数二选一。
+ * @apiBody {String} [fileUrl] 语音文件的链接。与<code>fileCode</code>参数二选一。
+ * @apiBody {Boolean} [reset] 当该参数设置为<code>true</code>时将忽略之前该文件的识别数据，重新执行识别。默认值：<code>false</code>。
  *
  * @apiSuccess {String} queryCode 数据查询码。
  * @apiSuccess {Number} stateCode 操作状态码。
@@ -255,8 +249,7 @@
  *                                <p><span class="default-value">处理完成：</span><code>0</code></p>
  * @apiSuccess {Number} timestamp 提交任务执行时的时间戳。
  *
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "queryCode": "GmrPWzCNNlbWlIipqBhdNIkpNgbicouP",
  *         "stateCode": 7,
@@ -269,13 +262,6 @@
  * @apiError 404 未找到指定文件的识别任务。
  * @apiError 503 说话人分离能力不可用。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/speech/diarization/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx"
- *     }
  */
 
 
@@ -289,9 +275,12 @@
  *                 <p>文件下载、转码或时长读取失败返回 stateCode=32；单元未就绪为 30，单元通信失败为 31，其他执行故障为 9。失败不返回 result。有效的短音频或无语音音频允许 tracks 为空，但 duration 必须为正数；零时长不作为成功结果。</p>
  *                 <p>按 <code>tracks[]</code> 的说话人标识和 <code>segment.start/end</code> 展示语音片段；时间单位为秒。片段文字位于 <code>recognition.text</code>，汇总数据位于 <code>indicator.speakers[]</code>。示例保留一个片段与一位说话人的指标，实际返回数量以音频内容为准。</p>
  *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/speech/diarization/{token}?qc=GmrPWzCNNlbWlIipqBhdNIkpNgbicouP
+ *
  * @apiParam {String} token 授权令牌。
- * 
- * @apiQuery {String} qc 数据查询码。同时接受 <code>code</code> 作为别名。
+ *
+ * @apiQuery {String} qc 提交接口返回的 queryCode。可用 <code>code</code> 作为兼容参数名。
  *
  * @apiSuccess {String} queryCode 数据查询码。
  * @apiSuccess {Number} stateCode 操作状态码。
@@ -377,11 +366,8 @@
  * @apiSuccess {String} [result.indicator.speakers.emotions.emotion.secondaryWord] 情绪次描述词。
  * @apiSuccess {Number} [result.indicator.speakers.emotions.score] 说话人情绪预测得分。
  * @apiSuccess {Number} [result.indicator.speakers.emotions.duration] 说话人情绪时长，单位：秒。
- * 
  *
- *
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "queryCode": "GmrPWzCNNlbWlIipqBhdNIkpNgbicouP",
  *         "stateCode": 0,
@@ -495,13 +481,12 @@
  *             }
  *         }
  *     }
+ *
  * @apiError 400 系统故障。
  * @apiError 401 令牌无效。
  * @apiError 403 参数格式错误。
  * @apiError 404 未找到指定文件的数据。
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/speech/diarization/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?qc=GmrPWzCNNlbWlIipqBhdNIkpNgbicouP
  */
 
 /**
@@ -513,16 +498,25 @@
  * @apiDescription 识别整段语音的情绪倾向。先上传语音文件，并将文件码填入 <code>fileCode</code>。
  *                 <p>提交后使用原文件码调用“语音情绪识别结果查询”，查询参数为 <code>fc</code>。<code>stateCode=7</code> 表示正在处理，<code>0</code> 时读取 <code>result.emotion</code> 和 <code>result.score</code>。已有结果时可直接返回；需要重新识别时设置 <code>reset=true</code>。</p>
  *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/speech/emotion/{token}
+ *
+ * @apiExample {json} 识别音频中的情绪
+ *     {
+ *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx"
+ *     }
+ *
+ * @apiParamExample {json} 重新识别同一文件
+ *     {
+ *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx",
+ *         "reset": true
+ *     }
+ *
  * @apiParam {String} token 授权令牌。
  *
  * @apiBody {String} fileCode 语音文件的文件码。
  * @apiBody {Boolean} [reset] 设置为 <code>true</code> 时忽略该文件已有的识别结果并重新识别。默认值：<code>false</code>。
  *
- *
- * @apiParamExample {json} 请求示例
- *     {
- *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx"
- *     }
  * @apiSuccess {String} fileCode 语音文件的文件码。
  * @apiSuccess {Number} stateCode 操作状态码。<code>7</code> 正在处理，<code>0</code> 处理完成。
  * @apiSuccess {Number} timestamp 提交任务执行时的时间戳。
@@ -553,10 +547,7 @@
  * @apiSuccess {String} [result.file.externalURL] 文件的外部来源地址。
  * @apiSuccess {Object} [result.file.context] 业务自定义键值对象，键为字符串，值可为任意 JSON 值；无固定子字段，例如 {"scene":"inspection"}。
  *
- *
- *
- * @apiSuccessExample {json} 已有识别结果时的应答
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 已有识别结果时的应答（HTTP 200）
  *     {
  *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx",
  *         "stateCode": 0,
@@ -587,32 +578,18 @@
  *             }
  *         }
  *     }
+ *
  * @apiError 400 系统故障。
  * @apiError 401 令牌无效。
  * @apiError 403 参数格式错误。
  *
- * @apiSuccessExample {json} 新任务：正在处理
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 新任务：正在处理（HTTP 200）
  *     {
  *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx",
  *         "stateCode": 7,
  *         "timestamp": 1774944939000
  *     }
  *
- *
- * @apiParamExample {json} 重新识别同一文件
- *     {
- *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx",
- *         "reset": true
- *     }
- *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/speech/emotion/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx"
- *     }
  */
 
 /**
@@ -624,9 +601,12 @@
  * @apiDescription 使用原音频的文件码 <code>fc</code> 查询情绪分析状态。<code>stateCode=7</code> 时稍后重查，<code>0</code> 时读取 <code>result.emotion.primaryWord</code> 等情绪说明；其他值按任务异常处理。
  *                 <p>HTTP 404 表示该文件没有可查询的任务，请检查文件码并确认已经提交。<code>duration</code> 为音频秒数，<code>elapsed</code> 为识别耗时毫秒数。</p>
  *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/speech/emotion/{token}?fc=UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx
+ *
  * @apiParam {String} token 授权令牌。
  *
- * @apiQuery {String} fc 语音文件的文件码。同时接受 <code>code</code> 作为别名。
+ * @apiQuery {String} fc 提交情绪识别时使用的原文件码。可用 <code>code</code> 作为兼容参数名。
  *
  * @apiSuccess {String} fileCode 语音文件的文件码。
  * @apiSuccess {Number} stateCode 操作状态码。<code>7</code> 正在处理，<code>0</code> 处理完成。
@@ -663,8 +643,7 @@
  * @apiError 403 未提供文件码。
  * @apiError 404 未找到该文件的识别任务。
  *
- * @apiSuccessExample {json} 识别完成
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 识别完成（HTTP 200）
  *     {
  *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx",
  *         "stateCode": 0,
@@ -696,14 +675,11 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} 仍在处理
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 仍在处理（HTTP 200）
  *     {
  *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx",
  *         "stateCode": 7,
  *         "timestamp": 1774944939000
  *     }
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/speech/emotion/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?fc=UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx
  */

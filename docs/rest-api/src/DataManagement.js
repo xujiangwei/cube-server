@@ -12,16 +12,19 @@
  * @apiDescription 创建对话会话，以频道码隔离不同会话的上下文。提供参与人名称 <code>participant</code>，可按已开通能力指定 <code>unit</code>。
  *                 <p>保存返回的 <code>code</code>，在聊天、多模态或知识库问答请求中作为频道码使用；该字段是字符串频道标识。频道空闲 30 分钟后会失效，后续请求提示频道不可用时重新申请。</p>
  *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/channel/{token}
+ *
+ * @apiExample {json} 申请可用于后续推理的对话频道
+ *     {
+ *         "participant": "来自火星的星星"
+ *     }
+ *
  * @apiParam {String} token 授权令牌。
  * 
  * @apiBody {String} participant 对话参与人名称。
  * @apiBody {String} [unit] 指定该频道使用的大模型单元。默认值：<code>Baize</code>。
- * 
- * @apiParamExample {json} 请求示例
- *     {
- *         "participant": "来自火星的星星"
- *     }
- * 
+ *
  * @apiSuccess {String} code 频道代码。
  * @apiSuccess {Number} creationTime 创建时间戳。
  * @apiSuccess {String} participant 参与人名称。
@@ -46,9 +49,8 @@
  * @apiSuccess {String/String[]} authToken.description.primaryContent.MultipointComm.iceServers.urls 服务器 URL 或 URL 列表。
  * @apiSuccess {String} [authToken.description.primaryContent.MultipointComm.iceServers.username] TURN 用户名。
  * @apiSuccess {String} [authToken.description.primaryContent.MultipointComm.iceServers.credential] TURN 凭据。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "code": "KLKVaPXDZCPRjMPx",
  *         "creationTime": 1680139631664,
@@ -62,13 +64,6 @@
  * @apiError 404 必填参数错误。
  * @apiError 406 请求过于频繁，被限流。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/channel/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "participant": "来自火星的星星"
- *     }
  */
 
 /**
@@ -79,6 +74,9 @@
  * 
  * @apiDescription 使用申请频道时返回的字符串频道码查询当前会话，填入查询参数 <code>cc</code>。
  *                 <p>读取 <code>processing</code> 判断是否仍有请求正在处理，使用 <code>rounds</code> 展示对话轮数；存在 <code>lastRecord</code> 时可展示最近一次生成内容。HTTP 404 时检查频道码，失效后重新申请。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/channel/{token}?cc=mnxRSaLdPuHEVaKA
  *
  * @apiParam {String} token 授权令牌。
  * 
@@ -93,8 +91,7 @@
  * @apiError 401 Token 无效。
  * @apiError 404 频道不存在或已超时销毁。
  *
- * @apiSuccessExample {json} 空闲频道：尚无对话记录
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 空闲频道：尚无对话记录（HTTP 200）
  *     {
  *         "code": "KLKVaPXDZCPRjMPx",
  *         "creationTime": 1680139631664,
@@ -107,6 +104,7 @@
  *         "totalAnswerWords": 0,
  *         "lastMetaSn": 0
  *     }
+ *
  * @apiSuccess {Number} activeTimestamp 最近活动时间，Unix 毫秒时间戳。
  * @apiSuccess {Number} rounds 对话轮数。
  * @apiSuccess {Boolean} processing 是否正在处理请求。
@@ -115,8 +113,6 @@
  * @apiSuccess {Number} lastMetaSn 最近一次请求的关联序号。
  * @apiSuccess {Object} [lastRecord] 最近一次生成记录；尚无记录时不返回。
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/channel/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?cc=mnxRSaLdPuHEVaKA
  */
 
 
@@ -129,15 +125,10 @@
  * @apiDescription 为客户端创建应用层用户，返回可用于后续业务的用户资料。
  *                 <p>提供 appAgent、实际设备信息和客户端渠道 channel；此处 channel 为客户端渠道，与对话频道码含义不同。需要关联已有账号时继续调用“签入应用层用户数据”。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {String} appAgent 客户端代理信息。
- * @apiBody {Object} device 客户端设备信息。
- * @apiBody {String} device.name 设备名称。
- * @apiBody {String} device.platform 设备平台描述。
- * @apiBody {String} channel 客户端渠道。
- * 
- * @apiParamExample {json} 请求示例
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/app/activate/{token}
+ *
+ * @apiExample {json} 为指定应用和设备创建用户
  *     {
  *         "appAgent": "Flutter/3 (2602BRT18C/Redmi/dash/dash/dash/mt6991/BP2A.250605.031.A3; Android) REL/36 ea69d9ad-fb36-4793-8ba6-9bd006b13f15",
  *         "device": {
@@ -146,7 +137,15 @@
  *         },
  *         "channel": "baize"
  *     }
- * 
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {String} appAgent 客户端代理信息。
+ * @apiBody {Object} device 客户端设备信息。
+ * @apiBody {String} device.name 设备名称。
+ * @apiBody {String} device.platform 设备平台描述。
+ * @apiBody {String} channel 客户端渠道。
+ *
  * @apiSuccess {Number} id 用户ID 。
  * @apiSuccess {String} name 用户名。
  * @apiSuccess {String} displayName 用户显示名。
@@ -155,9 +154,8 @@
  * @apiSuccess {String} email 用户电子邮箱。
  * @apiSuccess {Number} registerTime 注册时间戳。
  * @apiSuccess {String} channel 客户端渠道标识。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "id": 1205560227,
  *         "name": "ME71461815",
@@ -173,18 +171,6 @@
  * @apiError 401 令牌无效。
  * @apiError 403 参数错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/app/activate/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "appAgent": "Flutter/3 (2602BRT18C/Redmi/dash/dash/dash/mt6991/BP2A.250605.031.A3; Android) REL/36 ea69d9ad-fb36-4793-8ba6-9bd006b13f15",
- *         "device": {
- *             "name": "2602BRT18C",
- *             "platform": "Android"
- *         },
- *         "channel": "baize"
- *     }
  */
 
 /**
@@ -195,6 +181,20 @@
  * 
  * @apiDescription 使用账号信息签入应用层用户，并将用户与当前访问令牌关联。使用 <code>POST</code> 提交 JSON，<code>name</code> 是用户唯一识别串，<code>password</code> 使用密码的 MD5 摘要。
  *                 <p>已有用户签入时设置 <code>register=false</code>，注册新用户时设置为 <code>true</code>。检查应答的 <code>valid</code>，确认通过后再使用 <code>user</code> 中的用户资料。设备信息须与实际客户端一致。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/app/user/{token}
+ *
+ * @apiExample {json} 以已有账号签入
+ *     {
+ *         "name": "developer@example.com",
+ *         "password": "e10adc3949ba59abbe56e057f20f883e",
+ *         "device": {
+ *             "name": "web-client",
+ *             "platform": "Web"
+ *         },
+ *         "register": false
+ *     }
  *
  * @apiParam {String} token 授权令牌。
  * 
@@ -215,9 +215,8 @@
  * @apiSuccess {String} user.phoneNumber 用户手机号码。
  * @apiSuccess {String} user.email 用户电子邮箱。
  * @apiSuccess {Number} user.registerTime 注册时间戳。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "valid": true,
  *         "user": {
@@ -235,30 +234,6 @@
  * @apiError 401 令牌无效。
  * @apiError 403 参数错误。
  *
- * @apiParamExample {json} 以已有账号签入
- *     {
- *         "name": "developer@example.com",
- *         "password": "e10adc3949ba59abbe56e057f20f883e",
- *         "device": {
- *             "name": "web-client",
- *             "platform": "Web"
- *         },
- *         "register": false
- *     }
- *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/app/user/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "name": "developer@example.com",
- *         "password": "e10adc3949ba59abbe56e057f20f883e",
- *         "device": {
- *             "name": "web-client",
- *             "platform": "Web"
- *         },
- *         "register": false
- *     }
  */
 
 
@@ -270,6 +245,9 @@
  * 
  * @apiDescription 按用户触点 ID、事件名称与起始时间查询活动记录，例如对话、知识库问答、文件上传与删除。时间使用 Unix 毫秒时间戳。
  *                 <p>使用 <code>pi</code> 和 <code>ps</code> 控制分页；<code>pi</code> 从 0 开始。未提供 <code>end</code> 时查询到当前时间；根据返回的总数与列表继续翻页。事件名称区分大小写，取值见参数表。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/event/{token}?cid=22003303&event=Chat&start=1692801670646&pi=0&ps=10
  *
  * @apiParam {String} token 授权令牌。
  * 
@@ -300,9 +278,8 @@
  * @apiSuccess {String} list.time 事件发生时间的显示文本。
  * @apiSuccess {Number} list.timestamp 事件发生时间，Unix 毫秒时间戳。
  * @apiSuccess {Object} [list.data] 由事件名称决定的业务键值对象，无统一固定字段。例如 Session 事件可包含 auth（Boolean）、ip（String）、token（String）：{"auth":true,"ip":"211.157.179.37","token":"UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG"}。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "contactId": 22003303,
  *         "event": "Session",
@@ -341,8 +318,6 @@
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/event/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?cid=22003303&event=Chat&start=1692801670646&pi=0&ps=10
  */
 
 
@@ -358,6 +333,9 @@
  *                 <p>当前实现中，Token 与 cid 不匹配也会返回 HTTP 400 和 <code>SERVER_FAILURE</code>，应先核对 Token 归属及有效期，不能仅凭该错误判断服务故障；确认匹配后仍失败，再联系服务提供方排查。</p>
  *                 <p>数值为 0 时应正常展示；HTTP 200 且 <code>total=0</code>、<code>usages=[]</code> 是正常的空结果，表示本接口没有返回旧累计用量记录。Contact 月度账单、实际与估算 Token 等统计通过 Console「AI 用量」查询。</p>
  *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/usage/{token}?cid=22003303
+ *
  * @apiParam {String} token 授权令牌。
  * 
  * @apiQuery {Number} cid 当前 Token 自身触点的 ID，必须为正整数且与 Token 关联的 Contact ID 一致。
@@ -368,9 +346,8 @@
  * @apiSuccess {String} usages.model 用量对应的模型名。
  * @apiSuccess {Number} usages.inputTokens 输入模型的提示词词元数量。
  * @apiSuccess {Number} usages.outputTokens 模型输出的内容词元数量。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "contactId": 22003303,
  *         "total": 3,
@@ -388,9 +365,8 @@
  *             "outputTokens": 9778
  *         }]
  *     }
- * 
- * @apiSuccessExample {json} 无旧累计用量记录
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 无旧累计用量记录（HTTP 200）
  *     {
  *         "contactId": 22003303,
  *         "total": 0,
@@ -401,8 +377,7 @@
  * @apiError 401 Token 入口校验失败。
  * @apiError 403 cid 缺失或不能解析为整数。
  *
- * @apiErrorExample {json} Token 与 cid 不匹配时的当前响应
- *     HTTP/1.1 400 Bad Request
+ * @apiErrorExample {json} Token 与 cid 不匹配时的当前响应（HTTP 400）
  *     {
  *         "error": {
  *             "reason": "SERVER_FAILURE",
@@ -411,8 +386,6 @@
  *         }
  *     }
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/usage/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?cid=22003303
  */
 
 
@@ -424,6 +397,9 @@
  * 
  * @apiDescription 按频道、触点或评价分数筛选对话记录，<code>start</code> 为必填的 Unix 毫秒时间戳，<code>end</code> 省略时查到当前时间。
  *                 <p>查询某次会话时提供 <code>channel</code>；查询某用户时提供 <code>cid</code>；筛选评价时提供 <code>feedback</code>。从 <code>histories[]</code> 读取问答和 <code>sn</code>，后者可用于修改评价。空数组表示该时间范围内无匹配记录。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/history/{token}?channel=mnxRSaLdPuHEVaKA&start=1692801670646&end=1703951390006
  *
  * @apiParam {String} token 授权令牌。
  * 
@@ -453,11 +429,8 @@
  * @apiSuccess {String} histories.answerContent 回答的内容。
  * @apiSuccess {Number} histories.feedback 该条问答的反馈评价。
  * @apiSuccess {Number} histories.contextId 上下文 ID 。
- * 
  *
- *
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "total": 1,
  *         "start": 1692801670646,
@@ -479,12 +452,11 @@
  *             }
  *         ]
  *     }
+ *
  * @apiError 400 查询数据发生错误。
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/history/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG?channel=mnxRSaLdPuHEVaKA&start=1692801670646&end=1703951390006
  */
 
 
@@ -497,6 +469,15 @@
  * @apiDescription 为指定问答记录保存评价，适合实现点赞、一般与差评反馈。
  *                 <p>使用历史记录中的 sn 关联目标问答，并按参数表设置 feedback；成功后根据返回的 sn 与 feedback 更新界面。</p>
  *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/history/{token}
+ *
+ * @apiExample {json} 按记录序号提交评价分数
+ *     {
+ *         "sn": 3121624789,
+ *         "feedback": 2
+ *     }
+ *
  * @apiParam {String} token 授权令牌。
  * 
  * @apiBody {Number} sn 历史记录的 SN 序列号。
@@ -505,18 +486,11 @@
  *                            <p><span class="default-value">评价为“中”：</span><code>2</code></p>
  *                            <p><span class="default-value">评价为“差”：</span><code>1</code></p>
  *                            <p><span class="default-value">没有评价：</span><code>0</code></p>
- * 
- * @apiParamExample {json} 请求示例
- *     {
- *         "sn": 3121624789,
- *         "feedback": 2
- *     }
- * 
+ *
  * @apiSuccess {Number} sn 历史记录的 SN 序列号。
  * @apiSuccess {Number} feedback 反馈的评价分数。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "sn": 3121624789,
  *         "feedback": 2
@@ -526,14 +500,6 @@
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/history/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "sn": 3121624789,
- *         "feedback": 2
- *     }
  */
 
 
@@ -546,27 +512,14 @@
  * @apiDescription 按 action 查询、插入或删除图表的原子数据。
  *                 <p>getAtoms 使用 label 筛选，insertAtoms 使用 list 提交完整数据项，deleteAtoms 使用 snList 指定删除目标。日期和标签应与同一业务图表保持一致，避免混入不同统计口径。</p>
  *
- * @apiParam {String} token 授权令牌。
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/chart/data/{token}
  *
- * @apiBody {String} action 指定操作：
- *                          <p><span class="default-value">获取原子数据：</span><code>getAtoms</code></p>
- *                          <p><span class="default-value">插入原子数据：</span><code>insertAtoms</code></p>
- *                          <p><span class="default-value">删除原子数据：</span><code>deleteAtoms</code></p>
- * @apiBody {String} [label] 数据条目的标签。<code>getAtoms</code> 操作时作为查询条件使用。
- * @apiBody {Array} [list] 待插入的原子数据列表。<code>insertAtoms</code> 操作时使用。
- * @apiBody {String} [list.label] 数据条目的标签。
- * @apiBody {String} [list.year] 数据 Year 描述。
- * @apiBody {String} [list.month] 数据 Month 描述。
- * @apiBody {String} [list.date] 数据 Date 描述。
- * @apiBody {Number} [list.value] 数据值。
- * @apiBody {Array} [snList] 数据记录的 SN 列表。<code>deleteAtoms</code> 操作时使用。
- * 
- * @apiParamExample {json} 获取原子数据
+ * @apiExample {json} 获取原子数据
  *     {
  *         "action": "getAtoms",
  *         "label": "气温,北京"
  *     }
- * 
  *
  * @apiParamExample {json} 插入原子数据
  *     {
@@ -600,6 +553,22 @@
  *             106
  *         ]
  *     }
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {String} action 指定操作：
+ *                          <p><span class="default-value">获取原子数据：</span><code>getAtoms</code></p>
+ *                          <p><span class="default-value">插入原子数据：</span><code>insertAtoms</code></p>
+ *                          <p><span class="default-value">删除原子数据：</span><code>deleteAtoms</code></p>
+ * @apiBody {String} [label] 数据条目的标签。<code>getAtoms</code> 操作时作为查询条件使用。
+ * @apiBody {Array} [list] 待插入的原子数据列表。<code>insertAtoms</code> 操作时使用。
+ * @apiBody {String} [list.label] 数据条目的标签。
+ * @apiBody {String} [list.year] 数据 Year 描述。
+ * @apiBody {String} [list.month] 数据 Month 描述。
+ * @apiBody {String} [list.date] 数据 Date 描述。
+ * @apiBody {Number} [list.value] 数据值。
+ * @apiBody {Array} [snList] 数据记录的 SN 列表。<code>deleteAtoms</code> 操作时使用。
+ *
  * @apiSuccess {Array} list 数据列表。<code>getAtoms</code> 操作时返回查询到的数据。
  * @apiSuccess {String} list.label 数据条目的标签。
  * @apiSuccess {String} list.year 数据 Year 描述。
@@ -607,11 +576,8 @@
  * @apiSuccess {String} list.date 数据 Date 描述。
  * @apiSuccess {Number} list.value 数据值。
  * @apiSuccess {Number} total 符合条件的数据总数量。
- * 
  *
- *
- * @apiSuccessExample {json} 获取原子数据
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 获取原子数据（HTTP 200）
  *     {
  *         "total": 2,
  *         "list": [
@@ -631,14 +597,13 @@
  *             }
  *         ]
  *     }
- * @apiSuccessExample {json} 插入原子数据
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 插入原子数据（HTTP 200）
  *     {
  *         "total": 2
  *     }
- * 
- * @apiSuccessExample {json} 删除原子数据
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 删除原子数据（HTTP 200）
  *     {
  *         "total": 5
  *     }
@@ -646,14 +611,6 @@
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/chart/data/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "action": "getAtoms",
- *         "label": "气温,北京"
- *     }
  */
 
 
@@ -664,35 +621,38 @@
  * @apiVersion 1.0.0
  * 
  * @apiDescription 获取当前触点可使用的提示词清单，用于提示词选择器或常用指令面板。
- *                 <p>从 list 读取每条提示词的 id、act 与 prompt；更新或删除时使用该 id。空列表表示没有可用提示词。</p>
+ *                 <p>从 <code>list</code> 读取 <code>title</code> 和 <code>content</code>。触发动作读取 <code>act</code>。编辑或删除时使用 <code>id</code>，并根据 <code>readonly</code> 控制编辑入口。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/prompt/{token}
  *
  * @apiParam {String} token 授权令牌。
  * 
  * @apiSuccess {Number} total 数据条目数。
- * @apiSuccess {Array} list 数据列表。
+ * @apiSuccess {Object[]} list 提示词记录数组。
  * @apiSuccess {Number} list.id 提示词的 ID 。
- * @apiSuccess {String} list.act 提示词索引键。
- * @apiSuccess {String} list.prompt 提示词内容。
- * 
+ * @apiSuccess {String} list.title 展示标题。
+ * @apiSuccess {String} list.content 提示词正文。
+ * @apiSuccess {String} list.act 应用触发的动作名。
+ * @apiSuccess {Boolean} list.readonly 是否只读。
  *
- *
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "total": 1,
  *         "list": [
  *             {
- *                 "id": 1,
- *                 "act": "充当舆情数据分析师",
- *                 "prompt": "你是舆情分析师，帮我查阅一下最近半年一汽大众在全网的舆情趋势。"
+ *                 "id": 18721,
+ *                 "title": "舆情趋势分析",
+ *                 "content": "请按时间顺序归纳已提供的舆情材料，并列出关键事件。",
+ *                 "act": "analyzeSentiment",
+ *                 "readonly": false
  *             }
  *         ]
  *     }
+ *
  * @apiError 400 获取数据出错。
  * @apiError 401 Token 无效。
  *
- * @apiParamExample {http} 完整请求示例
- *     GET http://211.157.179.37:7010/aigc/prompt/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
  */
 
 
@@ -701,28 +661,21 @@
  * @apiName 新增提示词
  * @apiGroup Data_Management
  * @apiVersion 1.0.0
- * 
- * @apiDescription 创建可复用的提示词，使用 act 描述用途、prompt 保存提示词正文。
- *                 <p>通过 contactIds 指定可见用户；使用 [0] 时向所有触点提供公共提示词。新增后调用“获取提示词”取得 ID，以便后续更新或删除。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {Object[]} [prompts] 新增的提示词数组。与 <code>prompt</code> 二选一。
- * @apiBody {String} prompts.act 提示词的角色或用途名称。
- * @apiBody {String} prompts.prompt 提示词正文。
- * @apiBody {Object} [prompt] 单条提示词对象。与 <code>prompts</code> 二选一。
- * @apiBody {String} prompt.act 提示词的角色或用途名称。
- * @apiBody {String} prompt.prompt 提示词正文。
- * @apiBody {Array} [contactIds] 需要增加提示词的触点ID数组。与 <code>contactId</code> 二选一。
- * @apiBody {Number} [contactId] 需要增加提示词的触点ID 。与 <code>contactIds</code> 二选一。设置为 <code>0</code> 表示提示词为公共提示词。
- * 
+ * @apiDescription 创建可复用的提示词。用 <code>title</code> 展示标题，<code>content</code> 保存正文，<code>act</code> 指定动作。
+ *                 <p>通过 <code>contactIds</code> 指定目标触点。传 <code>[0]</code> 或省略目标触点字段时写入公共提示词。新增后调用“获取提示词”取得 ID。</p>
  *
- * @apiParamExample {json} 新增提示词
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/prompt/add/{token}
+ *
+ * @apiExample {json} 为指定触点新增提示词
  *     {
  *         "prompts": [
  *             {
- *                 "act": "充当舆情数据分析师",
- *                 "prompt": "你是舆情分析师，帮我查阅一下最近半年一汽大众在全网的舆情趋势。"
+ *                 "title": "舆情趋势分析",
+ *                 "content": "请按时间顺序归纳已提供的舆情材料，并列出关键事件。",
+ *                 "act": "analyzeSentiment",
+ *                 "readonly": false
  *             }
  *         ],
  *         "contactIds": [
@@ -736,43 +689,45 @@
  *     {
  *         "prompts": [
  *             {
- *                 "act": "充当舆情数据分析师",
- *                 "prompt": "你是舆情分析师，帮我查阅一下最近半年一汽大众在全网的舆情趋势。"
+ *                 "title": "舆情趋势分析",
+ *                 "content": "请按时间顺序归纳已提供的舆情材料，并列出关键事件。",
+ *                 "act": "analyzeSentiment",
+ *                 "readonly": false
  *             }
  *         ],
  *         "contactIds": [
  *             0
  *         ]
  *     }
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {Object[]} [prompts] 新增的提示词数组。与 <code>prompt</code> 二选一。
+ * @apiBody {Number} [prompts.id] 提示词 ID。新增时可省略，由服务生成。
+ * @apiBody {String} prompts.title 提示词标题，用于选择器展示。
+ * @apiBody {String} prompts.content 点击该提示词时填入的正文。
+ * @apiBody {String} prompts.act 应用发送的动作名。
+ * @apiBody {Boolean} prompts.readonly 是否只读。可编辑的提示词传 false。
+ * @apiBody {Object} [prompt] 单条提示词对象。与 <code>prompts</code> 二选一。
+ * @apiBody {Number} [prompt.id] 提示词 ID。新增时可省略，由服务生成。
+ * @apiBody {String} prompt.title 提示词标题，用于选择器展示。
+ * @apiBody {String} prompt.content 点击该提示词时填入的正文。
+ * @apiBody {String} prompt.act 应用发送的动作名。
+ * @apiBody {Boolean} prompt.readonly 是否只读。可编辑的提示词传 false。
+ * @apiBody {Number[]} [contactIds] 目标触点 ID 数组。也可使用 contactId 传一个 ID。
+ * @apiBody {Number} [contactId] 需要增加提示词的触点ID 。与 <code>contactIds</code> 二选一。设置为 <code>0</code> 表示提示词为公共提示词。
+ *
  * @apiSuccess {Number} total 已新增数据条目数。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 成功为三个目标触点提交一条提示词（HTTP 200）
  *     {
- *         "total": 12
+ *         "total": 3
  *     }
  * 
  * @apiError 400 数据出错。
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/prompt/add/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "prompts": [
- *             {
- *                 "act": "充当舆情数据分析师",
- *                 "prompt": "你是舆情分析师，帮我查阅一下最近半年一汽大众在全网的舆情趋势。"
- *             }
- *         ],
- *         "contactIds": [
- *             71816522,
- *             71816523,
- *             71816524
- *         ]
- *     }
  */
 
 
@@ -785,19 +740,21 @@
  * @apiDescription 按 ID 列表删除提示词。
  *                 <p>先从“获取提示词”确认目标 id，再提交删除；返回的 total 表示本次删除数量。</p>
  *
- * @apiParam {String} token 授权令牌。
- * 
- * @apiBody {Array} idList 指定待删除的提示词 ID 数组。
- * 
- * @apiParamExample {json} 删除提示词
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/prompt/remove/{token}
+ *
+ * @apiExample {json} 删除提示词
  *     {
  *         "idList": [ 18721, 19741 ]
  *     }
- * 
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {Number[]} idList 待删除的提示词 ID 数组，从“获取提示词”取得。
+ *
  * @apiSuccess {Number} total 处理的数据条目数。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "total": 2
  *     }
@@ -806,16 +763,6 @@
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/prompt/remove/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "idList": [
- *             18721,
- *             19741
- *         ]
- *     }
  */
 
 
@@ -826,27 +773,31 @@
  * @apiVersion 1.0.0
  * 
  * @apiDescription 更新已有提示词的用途说明和正文。
- *                 <p>先从“获取提示词”取得实际 id，再提交需要保存的内容。返回的 total 表示本次操作结果数量。</p>
+ *                 <p>先从“获取提示词”取得实际 <code>id</code>，再提交完整记录，包括标题、正文、动作和只读标志。返回 <code>total=1</code> 时更新成功。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/prompt/update/{token}
+ *
+ * @apiExample {json} 按 ID 更新提示词的完整记录
+ *     {
+ *         "id": 18721,
+ *         "title": "舆情趋势分析",
+ *         "content": "请按时间顺序归纳已提供的舆情材料，并列出关键事件。",
+ *         "act": "analyzeSentiment",
+ *         "readonly": false
+ *     }
  *
  * @apiParam {String} token 授权令牌。
  * 
  * @apiBody {Number} id 指定待更新的提示词 ID 。
- * @apiBody {String} act 提示词索引键。
- * @apiBody {String} prompt 提示词内容。
- * @apiBody {String} prompt.act 提示词的角色或用途名称。
- * @apiBody {String} prompt.prompt 提示词正文。
- * 
- * @apiParamExample {json} 更新提示词
- *     {
- *         "id": 18721,
- *         "act": "充当舆情数据分析师",
- *         "prompt": "你是舆情分析师，帮我查阅一下最近半年一汽大众在全网的舆情趋势。"
- *     }
- * 
+ * @apiBody {String} title 提示词标题，用于选择器展示。
+ * @apiBody {String} content 点击该提示词时填入的正文。
+ * @apiBody {String} act 应用发送的动作名。
+ * @apiBody {Boolean} readonly 是否只读。可编辑的提示词传 false。
+ *
  * @apiSuccess {Number} total 处理的数据条目数。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "total": 1
  *     }
@@ -855,13 +806,4 @@
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/aigc/prompt/update/UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     Content-Type: application/json
- *
- *     {
- *         "id": 18721,
- *         "act": "充当舆情数据分析师",
- *         "prompt": "你是舆情分析师，帮我查阅一下最近半年一汽大众在全网的舆情趋势。"
- *     }
  */

@@ -37,8 +37,11 @@ public final class ForestHttpTest {
             }
             @Override public ActionDialect syncTransmit(String cellet, ActionDialect request, long timeout) {
                 check("forest".equals(request.getParamAsString("moduleName")), "module route forwarded");
-                check((request.getName().equals("forestDetect") ? "OmniForest" : "")
+                check((request.getName().equals("forestGetCapability") ? "" : "OmniForest")
                         .equals(request.getParamAsString("moduleUnit")), "required unit forwarded");
+                if (request.getName().equals("forestSegment")) {
+                    check(new Packet(request).data.getDouble("scoreThreshold") == 0.25, "segment JSON forwarded");
+                }
                 JSONObject result = code == 0 ? new JSONObject().put("accepted", true)
                         : new JSONObject().put("message", "isolated failure").put("httpStatus", http);
                 return new Packet(request.getParamAsLong("sn"), request.getName(),
@@ -55,8 +58,10 @@ public final class ForestHttpTest {
             manager.start(performer); server.start();
             String root = "http://127.0.0.1:" + connector.getLocalPort() + "/aigc/forest/";
             expect(root + "detect/" + TOKEN, "POST", "{}", 200, 0);
+            expect(root + "segment/" + TOKEN, "POST", "{\"scoreThreshold\":0.25}", 200, 0);
             expect(root + "capability/" + TOKEN, "GET", null, 200, 0);
             expect(root + "detect/" + TOKEN, "GET", null, 405, 1);
+            expect(root + "segment/" + TOKEN, "GET", null, 405, 1);
             expect(root + "capability/" + TOKEN, "POST", "{}", 405, 1);
             expect(root + "detect/" + TOKEN, "POST", "{broken", 400, 1);
             expect(root + "detect/" + TOKEN.replace('0', 'f'), "POST", "{}", 401, 21);

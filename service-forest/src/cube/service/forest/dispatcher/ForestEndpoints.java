@@ -7,6 +7,7 @@
 package cube.service.forest.dispatcher;
 
 import cube.dispatcher.aigc.spi.DispatcherExtension;
+import cube.service.forest.ForestModule;
 import cube.service.forest.dispatcher.handler.ForestHandler;
 import org.eclipse.jetty.server.handler.ContextHandler;
 
@@ -24,6 +25,8 @@ public final class ForestEndpoints implements DispatcherExtension {
     }
 
     public List<ContextHandler> getEndpointHandlers() {
-        return Arrays.asList(new ForestHandler(true), new ForestHandler(false));
+        return Arrays.asList(new ForestHandler("detect", ForestModule.DETECT),
+                new ForestHandler("segment", ForestModule.SEGMENT),
+                new ForestHandler("capability", ForestModule.CAPABILITY));
     }
 }

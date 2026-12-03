@@ -80,6 +80,10 @@
  * @apiDescription 查询任务服务是否可用以及当前可接收的任务量，可用于进入任务页面时展示服务状态。
  *                 <p><code>runsReady=true</code> 表示当前可受理任务，仍需结合 <code>capacity.available</code> 判断空闲容量。未就绪或容量为零时应暂缓提交，并在稍后重新查询；创建任务时仍可能返回繁忙错误。</p>
  *                 <p>选择模型、执行器和技能请使用<a href="#api-Harness-HarnessTaskProfiles">查询模型、执行器及授权能力</a>接口。<code>registeredWorkers</code>、<code>capacity.backends</code> 和 <code>files</code> 为诊断明细，普通接入无需据此选择服务节点。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/capabilities
+ *
  * @apiUse HarnessAuth
  * @apiSuccess {String} service 服务名称。
  * @apiSuccess {Number} protocolVersion 能力协议版本，仅供诊断关联。
@@ -141,12 +145,7 @@
  * @apiSuccess {String/Null} files.lastError 最近一次清理扫描的错误码；成功扫描后为 null。
  * @apiSuccess {Boolean} files.cleanupEnabled 是否启用文件清理。
  *
- * @apiExample {http} 请求地址与请求头
- *     GET http://211.157.179.37:7010/harness/v1/capabilities
- *     Authorization: Bearer <Cube Token>
- *
- * @apiSuccessExample {json} 服务暂未就绪：稍后重试
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 服务暂未就绪：稍后重试（HTTP 200）
  *     {
  *         "service": "Harness",
  *         "protocolVersion": 1,
@@ -155,6 +154,7 @@
  *         "runsReady": false,
  *         "execution": "scripted"
  *     }
+ *
  */
 
 /**
@@ -165,6 +165,10 @@
  * @apiDescription 查询当前用户可以使用的模型、执行器、技能和工具，为创建任务提供可选项。
  *                 <p>首次接入可直接使用 <code>defaults</code> 中的默认项；需要指定模型或执行器时，从列表选择名称，或使用 <code>id@version</code> 固定版本。选择技能时应检查 <code>compatibleRuntimes</code>，确保与所选执行器兼容。</p>
  *                 <p><code>ready</code>、<code>available</code> 反映查询时的可用状态；不可用时读取 <code>reason</code> 并稍后重试。工具列表用于了解可用能力，创建任务时通过 <code>skills</code> 选择技能，实际可用工具见任务响应。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/task-profiles
+ *
  * @apiUse HarnessAuth
  * @apiSuccess {Object} defaults 默认模型、执行器的 id/version。
  * @apiSuccess {Object} defaults.model 模型的名称和版本。
@@ -218,12 +222,7 @@
  * @apiSuccess {Number} tools.available 当前可用容量。
  * @apiSuccess {String} tools.reason 不可用原因标识；就绪时为空字符串。
  *
- * @apiExample {http} 请求地址与请求头
- *     GET http://211.157.179.37:7010/harness/v1/task-profiles
- *     Authorization: Bearer <Cube Token>
- *
- * @apiSuccessExample {json} 使用默认模型和执行器（名称与授权内容以实际返回为准）
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 使用默认模型和执行器（名称与授权内容以实际返回为准）（HTTP 200）
  *     {
  *         "defaults": {
  *             "model": {
@@ -269,6 +268,7 @@
  *         "skills": [],
  *         "tools": []
  *     }
+ *
  */
 
 /**
@@ -281,35 +281,12 @@
  *                 <p>使用附件时，先完成“创建输入文件会话 → 上传输入文件内容 → 确认输入文件就绪”，将返回的 <code>inputId</code> 填入 <code>input.attachmentIds</code>。无附件时也须传空数组。</p>
  *                 <p>返回 HTTP <code>202</code> 表示已受理。保存 <code>runId</code>，通过“查询任务”或“查询任务事件”获取进度和结果；需要补充信息或审批时按相应接口继续。超时重试使用相同的 <code>Idempotency-Key</code> 和请求体，避免重复创建。</p>
  *                 <p>同一幂等请求返回最初受理时的快照；查询当前状态请使用“查询任务”。模型、技能和执行器必须来自当前用户可用的能力目录。</p>
- * @apiUse HarnessAuth
- * @apiUse HarnessIdempotency
- * @apiUse HarnessJson
- * @apiBody {String} [parentRunId] 同租户、同用户的已终态且执行已确认的父任务；继承受控用户输入和答复，重新检查附件，不继承执行权限。历史有界，超限返回 CONVERSATION_LIMIT。
- * @apiBody {Boolean} [newConversation] 设置为 true 时建立持久会话，返回 conversationId 和从 1 开始的 conversationSequence。
- * @apiBody {String} [conversationId] 在同租户、同用户的会话中创建下一任务。最新任务须进入终态，结算可仍为 unknown。与 newConversation 和 parentRunId 互斥。
- * @apiBody {String} [conversationInstructions] 建立或续接会话时设置长期要求，最多 4096 字符。省略沿用，空字符串清除。
- * @apiBody {String} [model] 模型名称或名称@版本，例如 Baize、Baize@1，以任务能力目录返回的名称和版本为准。
- * @apiBody {String} [runtime] 执行器名称或名称@版本，例如 resources、trusted-python，以任务能力目录返回的名称和版本为准。
- * @apiBody {String[]} [skills] 本次可用技能名称，采用命名空间/名称形式，使用任务能力目录返回的实际值；省略为全部获授权且兼容的技能，[] 为禁用。
- * @apiBody {Object} input 用户输入。
- * @apiBody {String{1..32768}} input.instruction 任务指令。
- * @apiBody {String[]} input.attachmentIds 最多 16 个输入文件 ID；无附件也必须传 []。<br/>
- * 只能使用本用户 ready 且未到期的 Input。
- * @apiParamExample {json} 请求体
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/runs
+ *
+ * @apiExample {json} 使用默认模型和执行器创建文本任务
  *     {"input":{"instruction":"请总结以下记录：东区运行正常，西区温度升高，已安排复检。","attachmentIds":[]}}
- * @apiExample {curl} 创建任务（省略选择时使用服务器默认值）
- *     curl -X POST "http://211.157.179.37:7010/harness/v1/runs" -H "Authorization: Bearer <Cube Token>" -H "Content-Type: application/json" -H "Idempotency-Key: create-run-001" --data-raw '{"input":{"instruction":"请总结以下记录：东区运行正常，西区温度升高，已安排复检。","attachmentIds":[]}}'
- * @apiUse HarnessSnapshot
- * @apiSuccessExample {json} 受理快照
- *     HTTP/1.1 202 Accepted
- *     {"runId":"run-001","version":1,"eventSeq":1,"state":"queued","executionSettlement":"pending","executionProfileVersion":"v1","selection":{"model":{"id":"Baize","version":"1"},"runtime":{"id":"resources","version":"1"},"skills":[],"tools":[]}}
- * @apiError (接口错误) IDEMPOTENCY_CONFLICT HTTP 409，同键请求内容不同。
- * @apiError (接口错误) HARNESS_BUSY HTTP 429，活跃任务容量已满。
- * @apiError (接口错误) HARNESS_NOT_READY HTTP 503，任务服务暂不可用，请稍后重试。
- * @apiError (接口错误) MODEL_NOT_READY HTTP 503，所选模型暂不可用，请刷新能力目录后选择或稍后重试。
- * @apiError (接口错误) RUNTIME_NOT_READY HTTP 503，所选执行器或工具暂不可用，请稍后重试。
- * @apiError (接口错误) SCHEMA_INVALID HTTP 400，请求包含 tools 等不支持的字段。
- * @apiError (接口错误) SKILL_RUNTIME_MISMATCH HTTP 400，技能与执行器不兼容。
  *
  * @apiParamExample {json} 不使用技能：根据给定文本生成摘要
  *     {
@@ -335,6 +312,33 @@
  *             ]
  *         }
  *     }
+ *
+ * @apiUse HarnessAuth
+ * @apiUse HarnessIdempotency
+ * @apiUse HarnessJson
+ * @apiBody {String} [parentRunId] 同租户、同用户的已终态且执行已确认的父任务；继承受控用户输入和答复，重新检查附件，不继承执行权限。历史有界，超限返回 CONVERSATION_LIMIT。
+ * @apiBody {Boolean} [newConversation] 设置为 true 时建立持久会话，返回 conversationId 和从 1 开始的 conversationSequence。
+ * @apiBody {String} [conversationId] 在同租户、同用户的会话中创建下一任务。最新任务须进入终态，结算可仍为 unknown。与 newConversation 和 parentRunId 互斥。
+ * @apiBody {String} [conversationInstructions] 建立或续接会话时设置长期要求，最多 4096 字符。省略沿用，空字符串清除。
+ * @apiBody {String} [model] 模型名称或名称@版本，例如 Baize、Baize@1，以任务能力目录返回的名称和版本为准。
+ * @apiBody {String} [runtime] 执行器名称或名称@版本，例如 resources、trusted-python，以任务能力目录返回的名称和版本为准。
+ * @apiBody {String[]} [skills] 本次可用技能名称，采用命名空间/名称形式，使用任务能力目录返回的实际值；省略为全部获授权且兼容的技能，[] 为禁用。
+ * @apiBody {Object} input 用户输入。
+ * @apiBody {String{1..32768}} input.instruction 任务指令。
+ * @apiBody {String[]} input.attachmentIds 最多 16 个输入文件 ID；无附件也必须传 []。<br/>
+ * 只能使用本用户 ready 且未到期的 Input。
+ * @apiUse HarnessSnapshot
+ * @apiSuccessExample {json} 受理快照（HTTP 202）
+ *     {"runId":"run-001","version":1,"eventSeq":1,"state":"queued","executionSettlement":"pending","executionProfileVersion":"v1","selection":{"model":{"id":"Baize","version":"1"},"runtime":{"id":"resources","version":"1"},"skills":[],"tools":[]}}
+ *
+ * @apiError (接口错误) IDEMPOTENCY_CONFLICT HTTP 409，同键请求内容不同。
+ * @apiError (接口错误) HARNESS_BUSY HTTP 429，活跃任务容量已满。
+ * @apiError (接口错误) HARNESS_NOT_READY HTTP 503，任务服务暂不可用，请稍后重试。
+ * @apiError (接口错误) MODEL_NOT_READY HTTP 503，所选模型暂不可用，请刷新能力目录后选择或稍后重试。
+ * @apiError (接口错误) RUNTIME_NOT_READY HTTP 503，所选执行器或工具暂不可用，请稍后重试。
+ * @apiError (接口错误) SCHEMA_INVALID HTTP 400，请求包含 tools 等不支持的字段。
+ * @apiError (接口错误) SKILL_RUNTIME_MISMATCH HTTP 400，技能与执行器不兼容。
+ *
  */
 
 /**
@@ -346,6 +350,10 @@
  *                 <p><code>queued</code> 表示排队，<code>running</code> 表示执行中；<code>waiting_input</code> 时展示 <code>interaction.details.question</code> 并补充输入；<code>waiting_approval</code> 时由有权限的审批人处理。<code>cancelling</code>、<code>reconciling</code> 时继续查询。</p>
  *                 <p><code>succeeded</code>、<code>failed</code>、<code>cancelled</code> 和 <code>timed_out</code> 表示任务已结束。成功回答读取 <code>result.result.text</code>，生成文件读取 <code>result.result.artifacts</code>；失败时读取 <code>result.result.errorCode</code>。</p>
  *                 <p><code>usageSettlement=provisional</code> 表示用量仍可能更新，<code>settled</code> 表示已结算。取消或超时后，<code>executionSettlement</code> 可能尚未确认，可继续查询直至更新。普通用户查询本人任务，获授权的审批人可读取同域待审批任务。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/runs/{runId}
+ *
  * @apiUse HarnessAuth
  * @apiParam {String} runId 任务 ID。
  * @apiSuccess {Object} snapshot 当前任务快照。
@@ -415,8 +423,7 @@
  * @apiSuccess {String} [interaction.details.tool] kind=approval 时的待审批工具名。
  * @apiSuccess {String} [interaction.details.argumentsHash] kind=approval 时的参数摘要。
  * @apiSuccess {Object} [interaction.details.arguments] kind=approval 时的工具参数对象；字段名、类型和必填项由该工具的参数 Schema 定义，例如 {"path":"report.txt"}。
- * @apiSuccessExample {json} 排队中的任务
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 排队中的任务（HTTP 200）
  *     {
  *       "snapshot":{"runId":"run-001","version":1,"eventSeq":1,"state":"queued","executionSettlement":"pending","executionProfileVersion":"v1","selection":{"model":{"id":"Baize","version":"1"},"runtime":{"id":"resources","version":"1"},"skills":[],"tools":[]}},
  *       "usageSettlement":"settled",
@@ -424,12 +431,7 @@
  *       "result":null
  *     }
  *
- * @apiExample {http} 请求地址与请求头
- *     GET http://211.157.179.37:7010/harness/v1/runs/run-001
- *     Authorization: Bearer <Cube Token>
- *
- * @apiSuccessExample {json} 任务完成：读取 result.result.text
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 任务完成：读取 result.result.text（HTTP 200）
  *     {
  *         "snapshot": {
  *             "runId": "run-001",
@@ -471,8 +473,7 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} 等待用户回答：使用 waitId 补充输入
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 等待用户回答：使用 waitId 补充输入（HTTP 200）
  *     {
  *         "snapshot": {
  *             "runId": "run-001",
@@ -515,6 +516,7 @@
  *             }
  *         }
  *     }
+ *
  */
 
 /**
@@ -525,6 +527,10 @@
  * @apiDescription 按事件序号查询任务进度，可用于时间线展示和断线后继续接收事件。默认返回 JSON 分页，设置 <code>Accept: text/event-stream</code> 可使用 SSE。
  *                 <p>首次请求使用 <code>after=0</code>；JSON 模式以下次返回的 <code>nextCursor</code> 继续查询。页内聚合大小约 512 KiB，至少返回一条；少于 limit 不代表已读完，需继续追赶 read-run 的 eventSeq。SSE 模式将最后完整收到的 <code>id</code> 作为下一次请求的 <code>Last-Event-ID</code>。事件的 <code>dataJson</code> 是 JSON 字符串，使用前需要再次解析。</p>
  *                 <p>SSE 返回一页事件后以注释 <code>: replay-page-complete</code> 结束，并非持续保持的连接。页结束或断线后可继续请求；空页按 <code>retry: 500</code> 至少等待 500 毫秒。判断任务是否结束应读取任务状态，不能只依据连接关闭。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/runs/{runId}/events?after=0&limit=20
+ *
  * @apiUse HarnessAuth
  * @apiParam {String} runId 任务 ID。
  * @apiHeader {String} [Accept=application/json] 设置 text/event-stream 启用 SSE。
@@ -540,9 +546,9 @@
  * @apiSuccess {Number} events.schemaVersion 事件 schema 版本，目前为 1。
  * @apiSuccess {String} events.dataJson JSON 编码的事件业务数据字符串。
  * @apiSuccess {Number} nextCursor JSON 模式下一页游标；空页保持输入游标。
- * @apiSuccessExample {json} JSON 空页
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} JSON 空页（HTTP 200）
  *     {"events":[],"nextCursor":1}
+ *
  * @apiSuccessExample {text} SSE 帧（同一接口）
  *     HTTP/1.1 200 OK
  *     Content-Type: text/event-stream; charset=utf-8
@@ -555,15 +561,10 @@
  *
  *     : replay-page-complete
  *
- * @apiExample {curl} 从已收到的事件 1 之后继续回放
- *     curl -N "http://211.157.179.37:7010/harness/v1/runs/run-001/events?limit=100" -H "Authorization: Bearer <Cube Token>" -H "Accept: text/event-stream" -H "Last-Event-ID: 1"
  * @apiError (接口错误) INVALID_EVENT_CURSOR HTTP 400，游标非法、指向未来或与 Last-Event-ID 不一致。
  * @apiError (接口错误) INVALID_EVENT_LIMIT HTTP 400，limit 不在 1～100。
  * @apiError (接口错误) EVENT_GAP HTTP 409，事件存在缺号；重新读取任务核对状态和事件。
  *
- * @apiExample {http} 按 JSON 分页查询事件
- *     GET http://211.157.179.37:7010/harness/v1/runs/run-001/events?after=0&limit=20
- *     Authorization: Bearer <Cube Token>
  */
 
 /**
@@ -574,31 +575,26 @@
  * @apiDescription 请求取消本人尚未结束的任务。适合用户主动停止、关闭不再需要的生成任务等场景。
  *                 <p>先查询任务，取得最新 <code>snapshot.version</code> 填入 <code>expectedVersion</code>。HTTP <code>202</code> 表示取消已受理，仍需查询任务直至进入结束状态。</p>
  *                 <p>重试同一次取消使用原幂等键。遇到 <code>VERSION_CONFLICT</code> 时先刷新任务，再使用新版本和新幂等键提交。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/runs/{runId}/cancel
+ *
+ * @apiExample {json} 按当前任务版本请求取消任务
+ *     {"expectedVersion":3,"reason":"用户取消"}
+ *
  * @apiUse HarnessAuth
  * @apiUse HarnessIdempotency
  * @apiUse HarnessJson
  * @apiParam {String} runId 任务 ID。
  * @apiBody {Number} expectedVersion 最新 snapshot.version，非负整数。
  * @apiBody {String{..1024}} [reason] 取消原因。
- * @apiParamExample {json} 请求体
- *     {"expectedVersion":3,"reason":"用户取消"}
  * @apiUse HarnessSnapshot
- * @apiSuccessExample {json} 取消已受理
- *     HTTP/1.1 202 Accepted
+ * @apiSuccessExample {json} 取消已受理（HTTP 202）
  *     {"runId":"run-001","version":4,"eventSeq":4,"state":"cancelling","executionSettlement":"pending","executionProfileVersion":"v1","selection":{"model":{"id":"Baize","version":"1"},"runtime":{"id":"resources","version":"1"},"skills":[],"tools":[]}}
+ *
  * @apiError (接口错误) VERSION_CONFLICT HTTP 409，任务版本已变化。
  * @apiError (接口错误) RUN_TERMINAL HTTP 409，任务已处于终态。
  *
- * @apiExample {http} 请求地址与请求头
- *     POST http://211.157.179.37:7010/harness/v1/runs/run-001/cancel
- *     Authorization: Bearer <Cube Token>
- *     Content-Type: application/json
- *     Idempotency-Key: HarnessCancelRun-001
- *
- *     {
- *         "expectedVersion": 3,
- *         "reason": "用户取消"
- *     }
  */
 
 /**
@@ -609,6 +605,23 @@
  * @apiDescription 为等待补充信息的任务提交回答或附件，让任务继续执行。例如补充报告格式、日期范围或缺少的资料。
  *                 <p>仅在 <code>snapshot.state=waiting_input</code> 且交互未到期时调用。先读取任务中的问题、<code>snapshot.version</code>、<code>interaction.waitId</code> 和 <code>expiresAt</code>，再提交回答。</p>
  *                 <p>附件须为本人已就绪且未到期的输入文件；无附件也要传空数组。返回 <code>202</code> 后继续查询任务。交互到期时应根据业务需要重新创建任务。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/runs/{runId}/resume
+ *
+ * @apiExample {json} 提交缺失的信息并恢复等待中的任务
+ *     {"expectedVersion":5,"waitId":"wait-001","input":{"instruction":"请继续整理为摘要","attachmentIds":[]}}
+ *
+ * @apiParamExample {json} 提交缺失的信息并恢复等待中的任务
+ *     {
+ *         "expectedVersion": 5,
+ *         "waitId": "wait-001",
+ *         "input": {
+ *             "instruction": "面向设备维护人员，请突出异常项和复检建议。",
+ *             "attachmentIds": []
+ *         }
+ *     }
+ *
  * @apiUse HarnessAuth
  * @apiUse HarnessIdempotency
  * @apiUse HarnessJson
@@ -618,15 +631,12 @@
  * @apiBody {Object} input 补充的输入。
  * @apiBody {String{1..32768}} input.instruction 补充指令。
  * @apiBody {String[]} input.attachmentIds 最多 16 个输入文件 ID；无附件必须传 []。
- * @apiParamExample {json} 请求体
- *     {"expectedVersion":5,"waitId":"wait-001","input":{"instruction":"请继续整理为摘要","attachmentIds":[]}}
  * @apiUse HarnessSnapshot
  * @apiError (接口错误) VERSION_CONFLICT HTTP 409，版本已变化。
  * @apiError (接口错误) WAIT_STATE_CONFLICT HTTP 409，交互状态不允许恢复。
  * @apiError (接口错误) WAIT_EXPIRED HTTP 410，交互已到期。
  *
- * @apiSuccessExample {json} 补充信息已受理：继续查询任务
- *     HTTP/1.1 202 Accepted
+ * @apiSuccessExample {json} 补充信息已受理：继续查询任务（HTTP 202）
  *     {
  *         "runId": "run-001",
  *         "version": 6,
@@ -648,20 +658,6 @@
  *         }
  *     }
  *
- * @apiExample {http} 请求地址与请求头
- *     POST http://211.157.179.37:7010/harness/v1/runs/run-001/resume
- *     Authorization: Bearer <Cube Token>
- *     Content-Type: application/json
- *     Idempotency-Key: HarnessResumeRun-001
- *
- *     {
- *         "expectedVersion": 5,
- *         "waitId": "wait-001",
- *         "input": {
- *             "instruction": "面向设备维护人员，请突出异常项和复检建议。",
- *             "attachmentIds": []
- *         }
- *     }
  */
 
 /**
@@ -672,23 +668,12 @@
  * @apiDescription 对等待审批的任务同意或拒绝待执行操作。调用者须具有审批权限，与任务属于同一域，且不能审批自己的任务。
  *                 <p>先查询任务，向审批人展示 <code>interaction.details.tool</code> 和 <code>interaction.details.arguments</code>；路径中的 <code>approvalId</code> 使用 <code>interaction.waitId</code>。提交时使用最新版本，并原样携带 <code>interaction.argumentsHash</code>，确保审批对象与已查看的内容一致。</p>
  *                 <p><code>approve</code> 使任务继续执行，<code>reject</code> 使任务进入取消流程。返回 <code>202</code> 后继续查询任务；版本或参数已变化时刷新内容后重新审批。</p>
- * @apiUse HarnessAuth
- * @apiUse HarnessIdempotency
- * @apiUse HarnessJson
- * @apiParam {String} runId 任务 ID。
- * @apiParam {String} approvalId 当前 interaction.waitId。
- * @apiBody {Number} expectedVersion 最新 snapshot.version，非负整数。
- * @apiBody {String="approve","reject"} decision 审批决定。
- * @apiBody {String} argumentsHash 当前待审批参数的 64 位小写 SHA-256。
- * @apiBody {String{..1024}} [reason] 审批原因。
- * @apiParamExample {json} 请求体（摘要以查询结果为准）
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/runs/{runId}/approvals/{approvalId}/decision
+ *
+ * @apiExample {json} 请求体（摘要以查询结果为准）
  *     {"expectedVersion":7,"decision":"approve","argumentsHash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","reason":"已核对待执行内容"}
- * @apiUse HarnessSnapshot
- * @apiError (接口错误) APPROVER_FORBIDDEN HTTP 403，审批人无权限或试图审批自己的任务。
- * @apiError (接口错误) APPROVAL_ARGUMENTS_CHANGED HTTP 409，参数摘要不一致。
- * @apiError (接口错误) VERSION_CONFLICT HTTP 409，版本已变化。
- * @apiError (接口错误) WAIT_STATE_CONFLICT HTTP 409，任务或交互不处于待审批状态。
- * @apiError (接口错误) WAIT_EXPIRED HTTP 410，交互已到期。
  *
  * @apiParamExample {json} 拒绝操作并说明原因
  *     {
@@ -698,8 +683,23 @@
  *         "reason": "请先核对目标文件后重新发起任务。"
  *     }
  *
- * @apiSuccessExample {json} 同意后继续执行
- *     HTTP/1.1 202 Accepted
+ * @apiUse HarnessAuth
+ * @apiUse HarnessIdempotency
+ * @apiUse HarnessJson
+ * @apiParam {String} runId 任务 ID。
+ * @apiParam {String} approvalId 当前 interaction.waitId。
+ * @apiBody {Number} expectedVersion 最新 snapshot.version，非负整数。
+ * @apiBody {String="approve","reject"} decision 审批决定。
+ * @apiBody {String} argumentsHash 当前待审批参数的 64 位小写 SHA-256。
+ * @apiBody {String{..1024}} [reason] 审批原因。
+ * @apiUse HarnessSnapshot
+ * @apiError (接口错误) APPROVER_FORBIDDEN HTTP 403，审批人无权限或试图审批自己的任务。
+ * @apiError (接口错误) APPROVAL_ARGUMENTS_CHANGED HTTP 409，参数摘要不一致。
+ * @apiError (接口错误) VERSION_CONFLICT HTTP 409，版本已变化。
+ * @apiError (接口错误) WAIT_STATE_CONFLICT HTTP 409，任务或交互不处于待审批状态。
+ * @apiError (接口错误) WAIT_EXPIRED HTTP 410，交互已到期。
+ *
+ * @apiSuccessExample {json} 同意后继续执行（HTTP 202）
  *     {
  *         "runId": "run-001",
  *         "version": 8,
@@ -721,18 +721,6 @@
  *         }
  *     }
  *
- * @apiExample {http} 请求地址与请求头
- *     POST http://211.157.179.37:7010/harness/v1/runs/run-001/approvals/wait-001/decision
- *     Authorization: Bearer <Cube Token>
- *     Content-Type: application/json
- *     Idempotency-Key: HarnessDecideApproval-001
- *
- *     {
- *         "expectedVersion": 7,
- *         "decision": "approve",
- *         "argumentsHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
- *         "reason": "已核对待执行内容"
- *     }
  */
 
 /**
@@ -742,21 +730,12 @@
  * @apiVersion 1.0.0
  * @apiDescription 为本人任务提交正面或负面评价及原因，可用于收集答案质量、文件内容或业务结果的使用反馈。
  *                 <p>反馈能力须由服务提供方开通；返回 <code>accepted=true</code> 表示已接收。重试同一次反馈时保持幂等键和内容不变，以取得相同的 <code>feedbackId</code>。</p>
- * @apiUse HarnessAuth
- * @apiUse HarnessIdempotency
- * @apiUse HarnessJson
- * @apiParam {String} runId 任务 ID。
- * @apiBody {String="positive","negative"} rating 反馈评价。
- * @apiBody {String{..4096}} [reason] 反馈原因。
- * @apiParamExample {json} 请求体
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/runs/{runId}/feedback
+ *
+ * @apiExample {json} 提交正面评价
  *     {"rating":"positive","reason":"结果符合预期"}
- * @apiSuccess (202) {String} feedbackId 反馈 ID，64 位小写十六进制摘要。
- * @apiSuccess (202) {Boolean} accepted 固定为 true。
- * @apiSuccessExample {json} 反馈已受理
- *     HTTP/1.1 202 Accepted
- *     {"feedbackId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","accepted":true}
- * @apiError (接口错误) FEEDBACK_DISABLED HTTP 400，反馈入口未开启。
- * @apiError (接口错误) IDEMPOTENCY_CONFLICT HTTP 409，同键请求内容不同。
  *
  * @apiParamExample {json} 负面反馈：指出需要改进的内容
  *     {
@@ -764,16 +743,20 @@
  *         "reason": "摘要遗漏了西区设备的温度异常，请在后续结果中保留异常项。"
  *     }
  *
- * @apiExample {http} 请求地址与请求头
- *     POST http://211.157.179.37:7010/harness/v1/runs/run-001/feedback
- *     Authorization: Bearer <Cube Token>
- *     Content-Type: application/json
- *     Idempotency-Key: HarnessFeedback-001
+ * @apiUse HarnessAuth
+ * @apiUse HarnessIdempotency
+ * @apiUse HarnessJson
+ * @apiParam {String} runId 任务 ID。
+ * @apiBody {String="positive","negative"} rating 反馈评价。
+ * @apiBody {String{..4096}} [reason] 反馈原因。
+ * @apiSuccess (202) {String} feedbackId 反馈 ID，64 位小写十六进制摘要。
+ * @apiSuccess (202) {Boolean} accepted 固定为 true。
+ * @apiSuccessExample {json} 反馈已受理（HTTP 202）
+ *     {"feedbackId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","accepted":true}
  *
- *     {
- *         "rating": "positive",
- *         "reason": "结果符合预期"
- *     }
+ * @apiError (接口错误) FEEDBACK_DISABLED HTTP 400，反馈入口未开启。
+ * @apiError (接口错误) IDEMPOTENCY_CONFLICT HTTP 409，同键请求内容不同。
+ *
  */
 
 /**
@@ -784,6 +767,13 @@
  * @apiDescription 为任务附件创建上传会话。先声明文件名、媒体类型、字节数和 SHA-256，再上传内容并确认就绪。
  *                 <p>支持 text/plain、text/csv、application/json、application/pdf、application/octet-stream、image/jpeg、image/png、application/zip、application/vnd.openxmlformats-officedocument.spreadsheetml.sheet、application/vnd.openxmlformats-officedocument.wordprocessingml.document、audio/wav 和 audio/mpeg。默认上限为 500 MiB（524288000 字节），部署配置和具体工具可采用更低限额。文本使用 UTF-8。结构化 JSON 限 256 KiB，顶层必须为对象且不能含重复键。文件完成上传时核对摘要及声明类型，具体工具再检查文件结构和可执行参数。</p>
  *                 <p>HTTP <code>201</code> 返回 <code>inputId</code>，此时状态为 <code>uploading</code>，还不能用于任务。依次调用“上传输入文件内容”和“确认输入文件就绪”，再将该 ID 填入任务的 <code>input.attachmentIds</code>。SHA-256 和大小均按实际上传的文件字节计算，注意换行和编码造成的差异。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/inputs
+ *
+ * @apiExample {json} 请求体（UTF-8 字节 hello）
+ *     {"fileName":"hello.txt","mediaType":"text/plain","size":5,"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}
+ *
  * @apiUse HarnessAuth
  * @apiUse HarnessIdempotency
  * @apiUse HarnessJson
@@ -791,8 +781,6 @@
  * @apiBody {String} mediaType 文件的媒体类型，取上述支持类型之一。
  * @apiBody {Number} size 文件字节数，非负整数。
  * @apiBody {String} sha256 64 位小写十六进制 SHA-256。
- * @apiParamExample {json} 请求体（UTF-8 字节 hello）
- *     {"fileName":"hello.txt","mediaType":"text/plain","size":5,"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}
  * @apiSuccess (201) {String} inputId 输入文件 ID；供 input.attachmentIds 引用。
  * @apiSuccess (201) {String} [runId] 已绑定时返回的任务 ID。
  * @apiSuccess (201) {String} fileName 文件名。
@@ -803,22 +791,9 @@
  * @apiSuccess (201) {Number} expiresAt 到期时间。
  * @apiSuccess (201) {String} state uploading、ready、expired、delete_pending 或 deleted；仅 ready 且未到期可绑定任务。
  * @apiSuccess (201) {Boolean} downloadable 输入文件为 false。
- * @apiSuccessExample {json} 输入会话已创建
- *     HTTP/1.1 201 Created
+ * @apiSuccessExample {json} 输入会话已创建（HTTP 201）
  *     {"inputId":"input-001","fileName":"hello.txt","mediaType":"text/plain","size":5,"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","createdAt":1792627200000,"expiresAt":1792630800000,"state":"uploading","downloadable":false}
  *
- * @apiExample {http} 请求地址与请求头
- *     POST http://211.157.179.37:7010/harness/v1/inputs
- *     Authorization: Bearer <Cube Token>
- *     Content-Type: application/json
- *     Idempotency-Key: HarnessCreateInput-001
- *
- *     {
- *         "fileName": "hello.txt",
- *         "mediaType": "text/plain",
- *         "size": 5,
- *         "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
- *     }
  */
 
 /**
@@ -828,16 +803,15 @@
  * @apiVersion 1.0.0
  * @apiDescription 查询本人已创建输入文件的名称、大小、摘要、状态和到期时间。
  *                 <p>创建或恢复任务前，确认 <code>state=ready</code> 且 <code>expiresAt</code> 尚未到期。状态为 <code>uploading</code> 时应先完成上传和确认；文件到期后需重新创建上传会话。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/inputs/{inputId}
+ *
  * @apiUse HarnessAuth
  * @apiParam {String} inputId 输入文件 ID。
  * @apiUse HarnessInputMetadata
  *
- * @apiExample {http} 请求地址与请求头
- *     GET http://211.157.179.37:7010/harness/v1/inputs/input-001
- *     Authorization: Bearer <Cube Token>
- *
- * @apiSuccessExample {json} 输入文件可用于任务
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 输入文件可用于任务（HTTP 200）
  *     {
  *         "inputId": "input-001",
  *         "fileName": "hello.txt",
@@ -849,6 +823,7 @@
  *         "state": "ready",
  *         "downloadable": false
  *     }
+ *
  */
 
 /**
@@ -858,19 +833,23 @@
  * @apiVersion 1.0.0
  * @apiDescription 将完整文件上传到已创建的输入会话。请求体直接使用文件二进制数据，<code>Content-Type</code> 为 <code>application/octet-stream</code>，文件自身媒体类型沿用创建会话时的声明。
  *                 <p>上传字节数和 SHA-256 必须与声明一致。成功返回 HTTP <code>200</code> 后，仍须调用“确认输入文件就绪”才能在任务中引用。上传失败时重新发送整个文件；本接口不支持分片上传或 multipart 表单。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/inputs/{inputId}/content
+ *
+ * @apiParamExample {text} 上传与输入会话中 SHA-256 和大小一致的 5 个 UTF-8 字节
+ *     hello
+ *
  * @apiUse HarnessAuth
  * @apiUse HarnessIdempotency
  * @apiParam {String} inputId 输入文件 ID。
  * @apiHeader {String} Content-Type application/octet-stream。
  * @apiBody {Binary} content 整个 HTTP 请求体为文件字节，不使用 JSON 包装。
- * @apiExample {curl} 上传 hello 的 5 个字节
- *     curl -X PUT "http://211.157.179.37:7010/harness/v1/inputs/input-001/content" -H "Authorization: Bearer <Cube Token>" -H "Idempotency-Key: upload-input-001" -H "Content-Type: application/octet-stream" --data-binary "hello"
  * @apiUse HarnessInputMetadata
  * @apiError (接口错误) FILE_EXPIRED HTTP 410，文件会话已到期。
  * @apiError (接口错误) UNSUPPORTED_MEDIA_TYPE HTTP 415，上传请求的 Content-Type 错误。
  *
- * @apiSuccessExample {json} 上传完成：下一步调用 complete
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 上传完成：下一步调用 complete（HTTP 200）
  *     {
  *         "inputId": "input-001",
  *         "fileName": "hello.txt",
@@ -882,6 +861,7 @@
  *         "state": "uploading",
  *         "downloadable": false
  *     }
+ *
  */
 
 /**
@@ -891,29 +871,25 @@
  * @apiVersion 1.0.0
  * @apiDescription 确认附件已完整上传，并将文件状态更新为 <code>ready</code>，供创建任务或补充输入时引用。
  *                 <p>提交创建会话时声明的 SHA-256。大小、摘要、类型或内容不匹配时返回错误，应核对原始文件并重新上传。重复确认不会延长有效期，后续使用前仍应检查 <code>expiresAt</code>。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/inputs/{inputId}/complete
+ *
+ * @apiExample {json} 以文件摘要确认输入可用
+ *     {"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}
+ *
  * @apiUse HarnessAuth
  * @apiUse HarnessIdempotency
  * @apiUse HarnessJson
  * @apiParam {String} inputId 输入文件 ID。
  * @apiBody {String} sha256 文件的 64 位小写十六进制 SHA-256，与创建和上传内容一致。
- * @apiParamExample {json} 请求体
- *     {"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}
  * @apiUse HarnessInputMetadata
- * @apiSuccessExample {json} 输入文件就绪
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 输入文件就绪（HTTP 200）
  *     {"inputId":"input-001","fileName":"hello.txt","mediaType":"text/plain","size":5,"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","createdAt":1792627200000,"expiresAt":1792713600000,"state":"ready","downloadable":false}
+ *
  * @apiError (接口错误) FILE_UPLOAD_INCOMPLETE HTTP 400，文件缺失或大小/摘要不一致。
  * @apiError (接口错误) FILE_EXPIRED HTTP 410，文件已到期或状态不允许完成。
  *
- * @apiExample {http} 请求地址与请求头
- *     POST http://211.157.179.37:7010/harness/v1/inputs/input-001/complete
- *     Authorization: Bearer <Cube Token>
- *     Content-Type: application/json
- *     Idempotency-Key: HarnessCompleteInput-001
- *
- *     {
- *         "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
- *     }
  */
 
 /**
@@ -923,6 +899,10 @@
  * @apiVersion 1.0.0
  * @apiDescription 查询任务已生成的文件列表，例如摘要、报告或其他可交付文件。任务尚未生成文件时返回空数组。
  *                 <p>展示 <code>fileName</code>、<code>mediaType</code> 和 <code>size</code>；<code>state=ready</code>、<code>downloadable=true</code> 且未到期时，可使用 <code>artifactId</code> 下载内容。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/runs/{runId}/artifacts
+ *
  * @apiUse HarnessAuth
  * @apiParam {String} runId 任务 ID。
  * @apiSuccess {Object[]} artifacts 产物列表；每项结构同“查询产物元数据”。
@@ -937,16 +917,10 @@
  * @apiSuccess {String} artifacts.state 产物状态。
  * @apiSuccess {Boolean} artifacts.downloadable 是否可下载。
  * @apiSuccess {Object} [artifacts.origin] 服务器从 Provider 调用账本推导的来源；结构同产物元数据。
- * @apiSuccessExample {json} 暂无产物
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 暂无产物（HTTP 200）
  *     {"artifacts":[]}
  *
- * @apiExample {http} 请求地址与请求头
- *     GET http://211.157.179.37:7010/harness/v1/runs/run-001/artifacts
- *     Authorization: Bearer <Cube Token>
- *
- * @apiSuccessExample {json} 存在可下载的任务文件
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 存在可下载的任务文件（HTTP 200）
  *     {
  *         "artifacts": [
  *             {
@@ -963,6 +937,7 @@
  *             }
  *         ]
  *     }
+ *
  */
 
 /**
@@ -972,6 +947,10 @@
  * @apiVersion 1.0.0
  * @apiDescription 读取单个任务产物的文件名、媒体类型、大小、SHA-256 和有效期，可用于下载前展示文件信息或下载后校验完整性。
  *                 <p>本接口仅返回元数据。确认文件就绪、可下载且未到期后，再调用“下载产物内容”。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/artifacts/{artifactId}
+ *
  * @apiUse HarnessAuth
  * @apiParam {String} artifactId 产物 ID。
  * @apiSuccess {String} artifactId 产物 ID。
@@ -990,12 +969,7 @@
  * @apiSuccess {String} origin.jobId 已关联的工具作业 ID。
  * @apiSuccess {Boolean} origin.confirmed 调用已确认成功；展示媒体来源时必须为 true，且 run 已 succeeded。
  *
- * @apiExample {http} 请求地址与请求头
- *     GET http://211.157.179.37:7010/harness/v1/artifacts/artifact-001
- *     Authorization: Bearer <Cube Token>
- *
- * @apiSuccessExample {json} 文件元数据：下载后可据摘要校验
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 文件元数据：下载后可据摘要校验（HTTP 200）
  *     {
  *         "artifactId": "artifact-001",
  *         "runId": "run-001",
@@ -1008,6 +982,7 @@
  *         "state": "ready",
  *         "downloadable": true
  *     }
+ *
  */
 
 /**
@@ -1017,6 +992,10 @@
  * @apiVersion 1.0.0
  * @apiDescription 下载本人任务产物的完整文件内容。成功响应为二进制文件，可按 <code>Content-Disposition</code> 中的文件名保存。
  *                 <p>使用 Cube 用户令牌直接访问即可；也可以使用“获取产物下载句柄”返回的地址，并携带同一用户的令牌。客户端应检查状态码、文件长度及元数据中的 SHA-256，传输中断时重新下载完整文件。本接口不支持 Range 断点续传。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/artifacts/{artifactId}/content
+ *
  * @apiUse HarnessAuth
  * @apiParam {String} artifactId 产物 ID。
  * @apiQuery {String} [handle] download-handle 返回的短期签名；直接鉴权下载可省略。
@@ -1028,8 +1007,6 @@
  *     Content-Disposition: attachment; filename*=UTF-8''hello.txt
  *
  *     hello
- * @apiExample {curl} 读取文本产物
- *     curl --fail "http://211.157.179.37:7010/harness/v1/artifacts/artifact-001/content" -H "Authorization: Bearer <Cube Token>"
  * @apiError (接口错误) FILE_EXPIRED HTTP 410，产物已到期。
  */
 
@@ -1040,23 +1017,23 @@
  * @apiVersion 1.0.0
  * @apiDescription 获取产物的短期下载地址，便于应用在有效期内发起文件下载。
  *                 <p>返回的 <code>url</code> 是相对路径，拼接到业务基地址 <code>http://211.157.179.37:7010</code> 后使用，并携带原用户的 <code>Authorization</code> 请求头。地址到期后可重新获取；文件本身到期后无法通过新句柄延长保留时间。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/artifacts/{artifactId}/download-handle
+ *
  * @apiUse HarnessAuth
  * @apiParam {String} artifactId 产物 ID。
  * @apiSuccess {String} url 相对 URL，形如 /harness/v1/artifacts/{artifactId}/content?handle=...。
  * @apiSuccess {Number} expiresAt 句柄到期时间。
  * @apiSuccess {Boolean} requiresAuthentication 固定为 true。
  *
- * @apiExample {http} 请求地址与请求头
- *     GET http://211.157.179.37:7010/harness/v1/artifacts/artifact-001/download-handle
- *     Authorization: Bearer <Cube Token>
- *
- * @apiSuccessExample {json} 短期地址仍需用户令牌
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 短期地址仍需用户令牌（HTTP 200）
  *     {
  *         "url": "/harness/v1/artifacts/artifact-001/content?handle=<服务返回的签名>",
  *         "expiresAt": 1792627560000,
  *         "requiresAuthentication": true
  *     }
+ *
  */
 
 /**
@@ -1067,6 +1044,10 @@
  * @apiDescription 导出任务的脱敏诊断信息，供具有诊断权限的开发者排查任务失败、取消及用量异常。该能力须由服务提供方开通，且仅能导出同域任务。
  *                 <p>返回内容包括状态、事件、模型及工具操作记录和用量。业务内容使用摘要脱敏，不包含可直接读取的原始提示词、工具参数或回答；业务结果请使用“查询任务”接口。</p>
  *                 <p><code>replayComplete</code> 表示诊断记录是否足以核对状态变化，不表示能够恢复原始业务内容。联系服务提供方时可提供 <code>runId</code>、<code>digest</code> 及相关错误码。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/runs/{runId}/trace
+ *
  * @apiUse HarnessAuth
  * @apiParam {String} runId 任务 ID。
  * @apiSuccess {Number} schemaVersion 当前为 1。
@@ -1272,9 +1253,6 @@
  * @apiError (接口错误) TRACE_EXPIRED HTTP 400，超过 trace 保留期。
  * @apiError (接口错误) TRACE_EXPORT_TOO_LARGE HTTP 400，导出条数或大小超限。
  *
- * @apiExample {http} 使用具备诊断权限的用户令牌
- *     GET http://211.157.179.37:7010/harness/v1/runs/run-001/trace
- *     Authorization: Bearer <Cube Token>
  */
 
 /**
@@ -1283,6 +1261,36 @@
  * @apiGroup Harness
  * @apiVersion 1.0.0
  * @apiDescription interaction.enabled 开启时可在 queued、running 或等待期间补充。202 只表示持久化受理，message.applied 才表示已绑定后续上下文。模型正在执行时在下一执行边界生效，已经准入的动作可能继续完成。普通 instruction 使旧问题或审批失效，不构成批准。终态返回 RUN_TERMINAL，可使用 conversationId 或 parentRunId 创建后续任务。重试必须保持原键和正文。
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/runs/{runId}/messages
+ *
+ * @apiExample {json} 给执行中的任务追加补充要求
+ *     {
+ *         "kind": "instruction",
+ *         "input": {
+ *             "instruction": "只分析本月并按区域汇总",
+ *             "attachmentIds": []
+ *         }
+ *     }
+ *
+ * @apiParamExample {json} 回答任务当前的选择题，使用服务返回的题目和选项 ID
+ *     {
+ *         "kind": "answer",
+ *         "waitId": "wait-001",
+ *         "interactionVersion": 1,
+ *         "input": {
+ *             "instruction": "采用西区巡检资料。",
+ *             "attachmentIds": []
+ *         },
+ *         "answers": [
+ *             {
+ *                 "questionId": "question-001",
+ *                 "optionId": "west"
+ *             }
+ *         ]
+ *     }
+ *
  * @apiUse HarnessAuth
  * @apiUse HarnessIdempotency
  * @apiUse HarnessJson
@@ -1293,7 +1301,10 @@
  * @apiBody {String[]} input.attachmentIds 最多 16 个已就绪的输入附件；无附件传 []。
  * @apiBody {String} [waitId] answer 必需，取当前 interaction.waitId。
  * @apiBody {Number} [interactionVersion] answer 必需，取当前 interaction.interactionVersion。
- * @apiBody {Object[]} [answers] 每题一项：questionId、可选 optionId 和 text；每题必须作答，text 仅在允许自由回答时使用。单个自由问题可直接用 input.instruction 回答。
+ * @apiBody {Object[]} [answers] 绑定当前问题的结构化答案，最多 3 项。单个自由问题也可直接用 input.instruction 回答。
+ * @apiBody {String} answers.questionId 使用当前 interaction 返回的题目 ID。
+ * @apiBody {String} [answers.optionId] 选项题使用服务返回的选项 ID。
+ * @apiBody {String} [answers.text] 题目允许自由回答时提交文本，最多 4096 字符。
  * @apiSuccess (202) {String} messageId 消息 ID。
  * @apiSuccess (202) {Number} messageSeq 服务端分配的消息序号。
  * @apiSuccess (202) {Number} inputRevision 输入版本。
@@ -1306,8 +1317,22 @@
  * @apiError (409) INTERACTION_VERSION_CONFLICT 回答版本过时。
  * @apiError (410) WAIT_EXPIRED 已超过问题或任务期限。
  * @apiError (429) MESSAGE_QUEUE_FULL 达到消息总数或待采纳上限。
- * @apiExample {curl} 执行中补充
- * curl -X POST 'http://211.157.179.37:7010/harness/v1/runs/<runId>/messages' -H 'Authorization: Bearer <Cube Token>' -H 'Content-Type: application/json' -H 'Idempotency-Key: correction-001' -d '{"kind":"instruction","input":{"instruction":"只分析本月并按区域汇总","attachmentIds":[]}}'
+ *
+ * @apiSuccess (202) {String} input.instruction 已接收的补充指令或回答。
+ * @apiSuccess (202) {String[]} input.attachmentIds 已接收的输入文件 ID。
+ * @apiSuccessExample {json} 补充要求已受理，等待任务应用新输入（HTTP 202）
+ *     {
+ *         "messageId": "message-001",
+ *         "messageSeq": 1,
+ *         "inputRevision": 1,
+ *         "kind": "instruction",
+ *         "input": {
+ *             "instruction": "只分析本月并按区域汇总",
+ *             "attachmentIds": []
+ *         },
+ *         "receivedAt": 1760000000000,
+ *         "status": "accepted"
+ *     }
  */
 
 /**
@@ -1316,6 +1341,10 @@
  * @apiGroup Harness
  * @apiVersion 1.0.0
  * @apiDescription 初始输入在 run.created；本接口列出后续补充和恢复回答。默认上限 128 条消息、32 条待采纳消息，可由部署配置调整。页内聚合大小约 512 KiB，至少返回一条；limit 是条数上限，少于 limit 不代表已读完，需按 nextCursor 继续直到追上 inputRevision。终态中未纳入处理的消息标记 unprocessed_terminal。结合 read-run 的 interaction 和 events 按 eventSeq 续读可恢复页面；认证到期后重新登录续读，不取消任务。
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/harness/v1/runs/{runId}/messages?after=0&limit=20
+ *
  * @apiUse HarnessAuth
  * @apiParam {String} runId 任务 ID。
  * @apiQuery {Number} [after=0] 返回此消息序号之后的数据。
@@ -1326,4 +1355,18 @@
  * @apiSuccess {Number} appliedInputRevision 已绑定后续模型上下文或可信宿主规划的水位。
  * @apiSuccess {String} messages.status accepted、applied 或 unprocessed_terminal。
  * @apiSuccess {Object} messages.request 原请求，保留 waitId、题目/选项 ID 与自由回答；旧 resume 保存等价输入。
+ *
+ * @apiSuccess {String} messages.messageId 服务分配的消息 ID。
+ * @apiSuccess {Number} messages.messageSeq 递增的消息游标，用于分页。
+ * @apiSuccess {Number} messages.inputRevision 此消息对应的输入版本。
+ * @apiSuccess {String} messages.kind instruction 为补充要求，answer 为回答。
+ * @apiSuccess {Object} messages.input 实际纳入任务的输入对象，按发送补充要求或回答接口的 input 结构读取。
+ * @apiSuccess {Number} messages.receivedAt 受理时间，Unix 毫秒。
+ * @apiSuccessExample {json} 当前页无后续消息（HTTP 200）
+ *     {
+ *         "messages": [],
+ *         "nextCursor": 1,
+ *         "inputRevision": 1,
+ *         "appliedInputRevision": 1
+ *     }
  */

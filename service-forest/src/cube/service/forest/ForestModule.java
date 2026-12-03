@@ -24,7 +24,8 @@ import java.util.concurrent.TimeUnit;
  */
 public final class ForestModule implements ActionModule {
 
-    public static final String NAME = "forest", DETECT = "forestDetect", CAPABILITY = "forestGetCapability";
+    public static final String NAME = "forest", DETECT = "forestDetect", SEGMENT = "forestSegment",
+            CAPABILITY = "forestGetCapability";
 
     private volatile ForestDetectionService detection;
 
@@ -37,7 +38,7 @@ public final class ForestModule implements ActionModule {
     }
 
     public static List<String> declareActionNames() {
-        return Arrays.asList(DETECT, CAPABILITY);
+        return Arrays.asList(DETECT, SEGMENT, CAPABILITY);
     }
 
     public ModuleDescriptor getDescriptor() {
@@ -47,7 +48,9 @@ public final class ForestModule implements ActionModule {
     }
 
     public List<ActionBinding> getActions() {
-        return Arrays.asList(new ActionBinding(DETECT, this::detect), new ActionBinding(CAPABILITY, this::capability));
+        return Arrays.asList(new ActionBinding(DETECT, ctx -> analyze(ctx, false)),
+                new ActionBinding(SEGMENT, ctx -> analyze(ctx, true)),
+                new ActionBinding(CAPABILITY, this::capability));
     }
 
     public void setup(AIGCHost host) throws ModuleException {
@@ -73,7 +76,7 @@ public final class ForestModule implements ActionModule {
         return AIGCStateCode.Ok;
     }
 
-    private AIGCStateCode detect(ActionContext ctx) {
+    private AIGCStateCode analyze(ActionContext ctx, boolean segment) {
         ThreadPoolExecutor pool = executor;
         ForestDetectionService current = detection;
         if (pool == null || current == null) return AIGCStateCode.ModuleNotLoaded;
@@ -82,12 +85,16 @@ public final class ForestModule implements ActionModule {
         try {
             pool.execute(() -> {
                 try {
-                    ctx.respond(AIGCStateCode.Ok, current.detect(ctx.getToken(), ctx.getRequest().data,
-                            budget - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - submitted)));
+                    long remaining = budget - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - submitted);
+                    JSONObject result = segment
+                            ? current.segment(ctx.getToken(), ctx.getRequest().data, remaining)
+                            : current.detect(ctx.getToken(), ctx.getRequest().data, remaining);
+                    ctx.respond(AIGCStateCode.Ok, result);
                 } catch (PluginCallException e) {
                     ctx.respond(e.state, new JSONObject().put("httpStatus", e.httpStatus).put("message", e.getMessage()));
                 } catch (Exception e) {
-                    ctx.respond(AIGCStateCode.UnitError, new JSONObject().put("message", "Forest detection failed"));
+                    ctx.respond(AIGCStateCode.UnitError, new JSONObject().put("message",
+                            segment ? "Forest segmentation failed" : "Forest detection failed"));
                 }
             });
         } catch (RejectedExecutionException e) {

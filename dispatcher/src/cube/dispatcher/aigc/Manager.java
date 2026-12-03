@@ -47,6 +47,7 @@ import cube.util.FileUtils;
 import cube.util.HttpServer;
 import org.eclipse.jetty.server.handler.ContextHandler;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.*;
@@ -2540,14 +2541,10 @@ public class Manager implements Tickable, PerformerListener {
     }
 
     /**
-     * 发起多模态对话，失败返回 {@code null}。
+     * 发起多模态对话，返回包含业务状态的应答。未收到应答时返回 {@code null}。
      */
-    public MultimodalOutput executeMultimodal(String token, String channelCode, MultimodalInput input) {
-        Packet response = this.transmitMultimodal(token, channelCode, input, null, 0);
-        if (response == null || Packet.extractCode(response) != AIGCStateCode.Ok.code) {
-            return null;
-        }
-        return new MultimodalOutput(Packet.extractDataPayload(response));
+    public Packet executeMultimodal(String token, String channelCode, MultimodalInput input) {
+        return this.transmitMultimodal(token, channelCode, input, null, 0);
     }
 
     public Packet executeMultimodalStream(String token, String channelCode, MultimodalInput input,
@@ -2580,9 +2577,13 @@ public class Manager implements Tickable, PerformerListener {
         }
 
         Packet responsePacket = new Packet(response);
-        if (Packet.extractCode(responsePacket) != AIGCStateCode.Ok.code) {
+        if (responsePacket.data == null) {
+            throw new JSONException("Missing multimodal response data");
+        }
+        int code = Packet.extractCode(responsePacket);
+        if (code != AIGCStateCode.Ok.code) {
             Logger.w(Manager.class, "#executeMultimodal - Response state code is NOT Ok - " + channelCode +
-                    " - " + Packet.extractCode(responsePacket));
+                    " - " + code);
         }
         return responsePacket;
     }

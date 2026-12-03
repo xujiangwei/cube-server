@@ -12,6 +12,23 @@
  * @apiDescription 分页读取当前用户的文件，按上传完成时间倒序排列。默认查询索引 <code>0</code> 至 <code>9</code>；下一页可使用 <code>begin=10</code>、<code>end=19</code>。
  *                 <p>从 <code>data.list</code> 读取文件标签，使用 <code>data.total</code> 判断是否还有数据。<code>hierarchy=true</code> 时一次返回根目录下的全部文件并忽略分页，此时响应字段差异见参数表。</p>
  *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/filestorage/operation/list/
+ *
+ * @apiExample {json} 按索引区间列出文件标签
+ *     {
+ *         "token": "UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG",
+ *         "begin": 0,
+ *         "end": 9
+ *     }
+ *
+ * @apiParamExample {json} 下一页：第 11 至 20 项
+ *     {
+ *         "token": "UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG",
+ *         "begin": 10,
+ *         "end": 19
+ *     }
+ *
  * @apiHeader {String} [x-baize-api-version] 省略时返回 {sn,name,data}；设为 v1 时直接返回 data 对象。
  * @apiHeader {String} [x-baize-api-token] 可代替请求体中的 token；两处都提供时优先使用请求体。
  *
@@ -21,14 +38,7 @@
  * @apiBody {Boolean} [hierarchy] 是否按目录层级读取。默认值：<code>false</code>。<br/>
  *                              设为 <code>true</code> 时先取该用户的根目录，再一次性返回根目录下的全部文件，
  *                              此时 <code>begin</code> / <code>end</code> 被忽略，且响应中不含 <code>ownerId</code>、<code>domain</code>、<code>begin</code>、<code>end</code> 字段。
- * 
- * @apiParamExample {json} 请求示例
- *     {
- *         "token": "UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG",
- *         "begin": 0,
- *         "end": 9
- *     }
- * 
+ *
  * @apiSuccess {Number} sn 本次请求的流水号。
  * @apiSuccess {String} name 本次请求的名称。
  * @apiSuccess {Object} data 数据。
@@ -55,11 +65,8 @@
  * @apiSuccess {Object} [data.list.context] 业务自定义键值对象，键为字符串，值可为任意 JSON 值；无固定子字段，例如 {"scene":"inspection"}。
  * @apiSuccess {Number} data.begin 文件清单数据的起始索引。
  * @apiSuccess {Number} data.end 文件清单数据的结束索引。
- * 
  *
- *
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "sn": 896144295,
  *         "name": "listFileLabels",
@@ -105,20 +112,13 @@
  *             ]
  *         }
  *     }
+ *
  * @apiError 400 查找数据时发生错误。
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  * @apiError 404 未找到数据。
  *
- * @apiParamExample {json} 下一页：第 11 至 20 项
- *     {
- *         "token": "UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG",
- *         "begin": 10,
- *         "end": 19
- *     }
- *
- * @apiSuccessExample {json} 没有可用文件或已翻到列表末尾
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 没有可用文件或已翻到列表末尾（HTTP 200）
  *     {
  *         "sn": 896144296,
  *         "name": "listFileLabels",
@@ -132,15 +132,6 @@
  *         }
  *     }
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/filestorage/operation/list/
- *     Content-Type: application/json
- *
- *     {
- *         "token": "UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG",
- *         "begin": 0,
- *         "end": 9
- *     }
  */
 
 
@@ -153,33 +144,43 @@
  * @apiDescription 按文件码、文件名或 MD5 查找当前用户可访问的文件。建议每次只选择一种查询方式；已知文件码时优先使用 <code>fileCode</code>。
  *                 <p>默认从 <code>data.list</code> 读取匹配的文件标签，确认文件码和类型后再调用下载或后续处理接口。</p>
  *
- * @apiHeader {String} [x-baize-api-version] 省略时返回 {sn,name,data}；设为 v1 时直接返回 data 对象。
- * @apiHeader {String} [x-baize-api-token] 可代替请求体中的 token；两处都提供时优先使用请求体。
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/filestorage/operation/find/
  *
- * @apiBody {String} [token] 有效账号的令牌；与请求头 x-baize-api-token 至少提供一处。
- * @apiBody {String} [fileName] 按照文件名进行查询。
- * @apiBody {String} [md5] 按照文件的 MD5 进行查询。
- * @apiBody {String} [fileCode] 按照文件码进行查询。
- * 
- * @apiParamExample {json} 请求示例-使用文件码
+ * @apiExample {json} 按文件码查找文件标签
  *     {
  *         "token": "dbCdxBbfCWAMQprkXroWcLjDWRrtMMsi",
  *         "fileCode": "pAjoxDqsuCvCHatmTRmoPMvlSKqyfJCDIgRbanuvcPZIWOevIfLLVxRmvwUUkJlm"
  *     }
- * 
- * @apiParamExample {json} 请求示例-使用文件名
+ *
+ * @apiParamExample {json} 按文件名查找文件标签
  *     {
  *         "token": "dbCdxBbfCWAMQprkXroWcLjDWRrtMMsi",
  *         "fileName": "yuebing.wav"
  *     }
- * 
- * @apiParamExample {json} 请求示例-使用MD5码
+ *
+ * @apiParamExample {json} 按MD5查找文件标签
  *     {
  *         "token": "dbCdxBbfCWAMQprkXroWcLjDWRrtMMsi",
  *         "md5": "354f1fbdb30e5dcce26edaf06d1f5252"
  *     }
- * 
- * @apiSuccess {Object} data 数据。
+ *
+ * @apiHeader {String} [x-baize-api-version] 省略时返回 {sn,name,data}；设为 v1 时直接返回 data 对象。
+ * @apiHeader {String} [x-baize-api-token] 可代替请求体中的 token；两处都提供时优先使用请求体。
+ *
+ * @apiBody {String} [token] 有效账号的令牌；与请求头 x-baize-api-token 至少提供一处。
+ * @apiBody {String} [fileName] 通过原文件名查询。兼容字段名 filename。
+ * @apiBody {String} [md5] 按照文件的 MD5 进行查询。
+ * @apiBody {String} [fileCode] 按照文件码进行查询。
+ *
+ * @apiBody {Boolean} [verify=false] 设为 true 时只返回文件内容实际存在的记录，用于确认文件可供后续处理。
+ *
+ * @apiSuccess {Number} sn 默认响应的请求流水号。
+ * @apiSuccess {String} name 默认响应的操作名，为 findFile。
+ *
+ * @apiSuccess {Object} data 查找结果。
+ * @apiSuccess {String} data.domain 文件查询所在的域。
+ * @apiSuccess {Number} data.contactId 发起查询的触点 ID。
  * @apiSuccess {Object[]} data.list 查找到的文件数据清单。
  * @apiSuccess {Number} data.list.id 文件标签 ID。
  * @apiSuccess {String} data.list.domain 文件所属域。
@@ -198,9 +199,8 @@
  * @apiSuccess {String} [data.list.directURL] 存在时返回的文件直连地址，精简表示可省略。
  * @apiSuccess {String} [data.list.externalURL] 文件的外部来源地址。
  * @apiSuccess {Object} [data.list.context] 业务自定义键值对象，键为字符串，值可为任意 JSON 值；无固定子字段，例如 {"scene":"inspection"}。
- * 
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ *
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "sn": 2240457160,
  *         "name": "findFile",
@@ -234,14 +234,6 @@
  * @apiError 403 参数错误。
  * @apiError 404 未找到数据。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/filestorage/operation/find/
- *     Content-Type: application/json
- *
- *     {
- *         "token": "dbCdxBbfCWAMQprkXroWcLjDWRrtMMsi",
- *         "fileCode": "pAjoxDqsuCvCHatmTRmoPMvlSKqyfJCDIgRbanuvcPZIWOevIfLLVxRmvwUUkJlm"
- *     }
  */
 
 
@@ -255,14 +247,10 @@
  * @apiDescription 通过 <code>fileCodeList</code> 或 <code>md5List</code> 删除已上传文件，至少提供一种清单。调用前可用查找接口确认目标。
  *                 <p>默认从 <code>data.list</code> 读取删除结果。删除后，使用原文件的下载或分析功能可能不可用；应用应同步移除对应文件入口。</p>
  *
- * @apiHeader {String} [x-baize-api-version] 省略时返回 {sn,name,data}；设为 v1 时直接返回 data 对象。
- * @apiHeader {String} [x-baize-api-token] 可代替请求体中的 token；两处都提供时优先使用请求体。
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/filestorage/operation/delete/
  *
- * @apiBody {String} [token] 有效账号的令牌；与请求头 x-baize-api-token 至少提供一处。
- * @apiBody {Array} [fileCodeList] 指定待删除文件的文件码列表。
- * @apiBody {Array} [md5List] 指定待删除文件的 MD5 码列表。
- * 
- * @apiParamExample {json} 请求示例-使用文件码
+ * @apiExample {json} 按文件码清单批量删除文件
  *     {
  *         "token": "dbCdxBbfCWAMQprkXroWcLjDWRrtMMsi",
  *         "fileCodeList": [
@@ -270,8 +258,8 @@
  *             "CSoqOXtVMCjScTDoKvsPkQUFbVKCRLSXKKKqOdfaXRcmVXOKACMWJZpnkbXVZpEx"
  *          ]
  *     }
- * 
- * @apiParamExample {json} 请求示例-使用MD5码
+ *
+ * @apiParamExample {json} 按MD5 清单批量删除文件
  *     {
  *         "token": "dbCdxBbfCWAMQprkXroWcLjDWRrtMMsi",
  *         "md5List": [
@@ -279,7 +267,14 @@
  *             "112629479e47e90164f7ecc3e752f0d2"
  *         ]
  *     }
- * 
+ *
+ * @apiHeader {String} [x-baize-api-version] 省略时返回 {sn,name,data}；设为 v1 时直接返回 data 对象。
+ * @apiHeader {String} [x-baize-api-token] 可代替请求体中的 token；两处都提供时优先使用请求体。
+ *
+ * @apiBody {String} [token] 有效账号的令牌；与请求头 x-baize-api-token 至少提供一处。
+ * @apiBody {Array} [fileCodeList] 指定待删除文件的文件码列表。
+ * @apiBody {Array} [md5List] 指定待删除文件的 MD5 码列表。
+ *
  * @apiSuccess {Number} sn 本次请求的流水号。
  * @apiSuccess {String} name 本次请求的名称。
  * @apiSuccess {Object} data 数据。
@@ -301,11 +296,8 @@
  * @apiSuccess {String} [data.list.directURL] 存在时返回的文件直连地址，精简表示可省略。
  * @apiSuccess {String} [data.list.externalURL] 文件的外部来源地址。
  * @apiSuccess {Object} [data.list.context] 业务自定义键值对象，键为字符串，值可为任意 JSON 值；无固定子字段，例如 {"scene":"inspection"}。
- * 
  *
- *
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 应答示例（HTTP 200）
  *     {
  *         "sn": 1498466208,
  *         "name": "deleteFile",
@@ -330,22 +322,12 @@
  *             ]
  *         }
  *     }
+ *
  * @apiError 400 查找数据时发生错误。
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  * @apiError 404 未找到数据。
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/filestorage/operation/delete/
- *     Content-Type: application/json
- *
- *     {
- *         "token": "dbCdxBbfCWAMQprkXroWcLjDWRrtMMsi",
- *         "fileCodeList": [
- *             "ZwWjxuebTvyQusIRBQCpANsMdYfWGyhTWVkuLBZnXePmVXoKAPmWwMPNXbkvzpRK",
- *             "CSoqOXtVMCjScTDoKvsPkQUFbVKCRLSXKKKqOdfaXRcmVXOKACMWJZpnkbXVZpEx"
- *         ]
- *     }
  */
 
 
@@ -360,10 +342,22 @@
  *                 <p>默认响应从 <code>data.fileCode</code> 读取文件码；后续音频、心理学、视觉或知识库接口都使用该值。提供 <code>filesize</code> 时须与实际字节数一致，<code>modified</code> 使用 Unix 毫秒时间戳。</p>
  *                 <p>下方 curl 示例发送 <code>hello</code> 的 5 个字节，并以 <code>sample.txt</code> 保存。使用 Windows PowerShell 时将命令名写为 <code>curl.exe</code>。</p>
  *
- * @apiQuery {String} token 有效账号的令牌。
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/filestorage/file/?token={token}&filename=sample.txt
+ *
+ * @apiParamExample {text} 上传 sample.txt 的原始字节
+ *     hello
+ *
+ * @apiQuery {String} [token] Cube 令牌。也可通过 x-baize-api-token 请求头传递。
  * @apiQuery {String} filename 文件名。
  * @apiQuery {Number} [filesize] 文件大小，单位：字节。可选参数。
  * @apiQuery {Number} [modified] 文件最后修改时间。
+ *
+ * @apiQuery {Number} [sn] 请求流水号，不填时由服务生成。
+ * @apiHeader {String} [x-baize-api-token] 在查询参数未填 token 时传递令牌。
+ * @apiHeader {String} [x-baize-api-version] 设为 v1 时直接返回下列 data 对象中的字段。
+ *
+ * @apiBody {Binary} body 文件原始字节，示例正文为五个 UTF-8 字节 hello。
  *
  * @apiSuccess {Number} sn 本次请求的流水号。
  * @apiSuccess {String} name 本次请求的名称。
@@ -371,21 +365,48 @@
  * @apiSuccess {String} data.fileName 文件名。
  * @apiSuccess {Number} data.fileSize 上传文件的大小，单位：字节。
  * @apiSuccess {String} data.fileCode 文件码。
- * @apiSuccess {Number} data.lastModified 文件最后修改时间。
+ * @apiSuccess {Number} data.lastModified 文件最后修改时间，Unix 毫秒时间戳。
  * @apiSuccess {Number} data.position 已写入服务器的文件数据位置，单位：字节。
  *
- * @apiSuccessExample {json} 应答示例
- *     HTTP/1.1 200 OK
+ * @apiSuccess {String} [data.state] 入库状态。completed 可继续使用 fileCode，pending 时用查找接口等待文件就绪，failed 时处理上传失败。
+ * @apiSuccess {Object} [data.fileLabel] 入库完成时可能返回的完整文件标签。文件码和文件名可直接从 data 读取。
+ * @apiSuccess {String} data.fileLabel.fileCode 该文件的 64 字符文件码。
+ * @apiSuccess {String} data.fileLabel.fileName 文件名。
+ * @apiSuccess {String} [data.fileLabel.fileURL] 文件标签中的访问地址，下载时按下载接口认证。
+ *
+ * @apiSuccess (HTTP 200 · v1) {String} fileName 文件名。
+ * @apiSuccess (HTTP 200 · v1) {Number} fileSize 上传文件的大小，单位：字节。
+ * @apiSuccess (HTTP 200 · v1) {String} fileCode 文件码。
+ * @apiSuccess (HTTP 200 · v1) {Number} lastModified 文件最后修改时间，Unix 毫秒时间戳。
+ * @apiSuccess (HTTP 200 · v1) {Number} position 已写入服务器的文件数据位置，单位：字节。
+ * @apiSuccess (HTTP 200 · v1) {String} [state] 入库状态。completed 可继续使用 fileCode，pending 时用查找接口等待文件就绪，failed 时处理上传失败。
+ * @apiSuccess (HTTP 200 · v1) {Object} [fileLabel] 入库完成时可能返回的完整文件标签。文件码和文件名可直接从 data 读取。
+ * @apiSuccess (HTTP 200 · v1) {String} fileLabel.fileCode 该文件的 64 字符文件码。
+ * @apiSuccess (HTTP 200 · v1) {String} fileLabel.fileName 文件名。
+ * @apiSuccess (HTTP 200 · v1) {String} [fileLabel.fileURL] 文件标签中的访问地址，下载时按下载接口认证。
+ *
+ * @apiSuccessExample {json} 文件仍在入库，用 fileCode 确认就绪（HTTP 200）
  *     {
  *         "sn": 2114771911,
  *         "name": "uploadFile",
  *         "data": {
  *             "fileName": "sample.txt",
  *             "fileSize": 5,
- *             "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHyoznXRPmiKBXapMJJZcNkOXiZpEx",
- *             "lastModified": 1682835314622,
- *             "position": 5
+ *             "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx",
+ *             "lastModified": 1738564324101,
+ *             "position": 5,
+ *             "state": "pending"
  *         }
+ *     }
+ *
+ * @apiSuccessExample {json} v1 直接读取文件上传状态（HTTP 200）
+ *     {
+ *         "fileName": "sample.txt",
+ *         "fileSize": 5,
+ *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx",
+ *         "lastModified": 1738564324101,
+ *         "position": 5,
+ *         "state": "failed"
  *     }
  *
  * @apiError 401 Token 无效。
@@ -394,8 +415,6 @@
  * @apiError 406 令牌无效。
  * @apiError 503 接收数据错误。
  *
- * @apiParamExample {bash} 上传文件字节（curl）
- *     curl --request POST "http://211.157.179.37:7010/filestorage/file/?token=UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG&filename=sample.txt" --header "Content-Type: application/octet-stream" --data-binary "hello"
  */
 
 
@@ -406,20 +425,26 @@
  * @apiVersion 1.0.0
  *
  * @apiDescription 使用文件码 <code>fc</code> 和令牌获取文件内容。成功响应为文件本身的二进制数据，客户端应保存或按文件类型展示。
- *                 <p><code>type</code> 用于指定响应 MIME 类型，例如 <code>txt</code>、<code>jpg</code>；省略时自动判断。使用 curl 时通过 <code>--output</code> 保存文件，Windows PowerShell 中使用 <code>curl.exe</code>。</p>
+ *                 <p>按响应的 Content-Type 解码，或保存原始字节。使用 curl 时用 --output 指定保存路径。</p>
  *
- * @apiQuery {String} token 有效账号的令牌。
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/filestorage/file/?token={token}&fc=UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx
+ *
+ * @apiQuery {String} [token] Cube 令牌。也可通过 x-baize-api-token 请求头传递。
  * @apiQuery {String} fc 指定文件码。
- * @apiQuery {String} [type] 指定文件类型，例如：<code>jpg</code> 。通过指定文件类型，服务器设置对应的 MIME 头数据。如果不指定则服务器自行判断。
- * 
+ * @apiQuery {String} [type] 兼容旧下载链接。最终 MIME 类型由文件标签决定。
+ *
+ * @apiQuery {String} [domain] 文件域。指定时，先对域名做 Base64 编码，再对查询值做 URL 编码。
+ * @apiQuery {String} [device] 下载事件使用的设备标识。
+ * @apiQuery {Number} [sn] 请求流水号，不填时由服务生成。
+ * @apiHeader {String} [x-baize-api-token] 在查询参数未填 token 时传递令牌。
+ * @apiSuccess (HTTP 200) {Binary} content 文件原始字节，按响应的 Content-Type 读取。
+ *
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  * @apiError 404 未找到文件。
  * @apiError 406 令牌无效。
  * @apiError 503 接收数据错误。
- *
- * @apiParamExample {http} 按文件码下载音频
- *     GET http://211.157.179.37:7010/filestorage/file/?token=UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG&fc=UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx&type=mp3
  *
  * @apiSuccessExample {http} 音频文件响应（下方为内容说明）
  *     HTTP/1.1 200 OK
@@ -437,19 +462,10 @@
  * @apiDescription 为文件保存业务元数据，例如场景、标签或业务记录 ID。必须同时提供 <code>fileCode</code> 和对象类型的 <code>context</code>。
  *                 <p><code>context</code> 整体替换旧内容，更新时须提交需要保留的所有键；提交空对象 <code>{}</code> 清空上下文。默认从 <code>data.context</code> 读取结果。</p>
  *
- * @apiHeader {String} [x-baize-api-version] 响应外壳版本。设置为 <code>v1</code> 时直接返回文件标签数据；
- *                                          不设置或设置为其它值时返回 <code>{sn,name,data}</code> 外壳。默认：<code>v0</code>。
- * @apiHeader {String} [x-baize-api-token] 授权令牌。请求体中未提供 <code>token</code> 时使用。
- * 
- * @apiHeader {String} [x-baize-api-version] 省略时返回 {sn,name,data}；设为 v1 时直接返回 data 对象。
- * @apiHeader {String} [x-baize-api-token] 可代替请求体中的 token；两处都提供时优先使用请求体。
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/filestorage/operation/modify/
  *
- * @apiBody {String} [token] 有效账号的令牌；与请求头 x-baize-api-token 至少提供一处。
- * @apiBody {String} fileCode 待修改文件的文件码。
- * @apiBody {Object} context 业务自定义键值对象，键为字符串，值可为任意 JSON 值，无固定子字段。例如 {"scene":"inspection","tags":["fire"]}。整体替换原有内容；{} 清空上下文。
- * 
- *
- * @apiParamExample {json} 请求示例
+ * @apiExample {json} 用业务对象替换文件的上下文
  *     {
  *         "token": "UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG",
  *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx",
@@ -460,6 +476,34 @@
  *             ]
  *         }
  *     }
+ *
+ * @apiParamExample {json} 清空上下文
+ *     {
+ *         "token": "UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG",
+ *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx",
+ *         "context": {}
+ *     }
+ *
+ * @apiParamExample {json} v1：通过请求头认证并直接返回文件标签
+ *     {
+ *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx",
+ *         "context": {
+ *             "scene": "inspection",
+ *             "tags": [
+ *                 "fire"
+ *             ]
+ *         }
+ *     }
+ *
+ * @apiHeader {String} [x-baize-api-token] 授权令牌。请求体中未提供 <code>token</code> 时使用。
+ *
+ * @apiHeader {String} [x-baize-api-version] 省略时返回 {sn,name,data}；设为 v1 时直接返回 data 对象。
+ * @apiHeader {String} [x-baize-api-token] 可代替请求体中的 token；两处都提供时优先使用请求体。
+ *
+ * @apiBody {String} [token] 有效账号的令牌；与请求头 x-baize-api-token 至少提供一处。
+ * @apiBody {String} fileCode 待修改文件的文件码。
+ * @apiBody {Object} context 业务自定义键值对象，键为字符串，值可为任意 JSON 值，无固定子字段。例如 {"scene":"inspection","tags":["fire"]}。整体替换原有内容；{} 清空上下文。
+ *
  * @apiSuccess {Number} sn 本次请求的流水号。
  * @apiSuccess {String} name 本次请求的名称。
  * @apiSuccess {Object} data 修改后的文件标签数据。
@@ -480,13 +524,30 @@
  * @apiSuccess {String} [data.directURL] 存在时返回的文件直连地址，精简表示可省略。
  * @apiSuccess {String} [data.externalURL] 文件的外部来源地址。
  * @apiSuccess {Object} [data.context] 业务自定义键值对象，键为字符串，值可为任意 JSON 值；无固定子字段，例如 {"scene":"inspection"}。
- * 
+ *
+ * @apiSuccess (HTTP 200 · v1) {Number} id 文件标签 ID。
+ * @apiSuccess (HTTP 200 · v1) {String} domain 文件所属域。
+ * @apiSuccess (HTTP 200 · v1) {String} fileCode 上传完成的文件码，后续文件接口使用该值。
+ * @apiSuccess (HTTP 200 · v1) {Number} ownerId 文件所有者的触点 ID。
+ * @apiSuccess (HTTP 200 · v1) {String} fileName 原始文件名。
+ * @apiSuccess (HTTP 200 · v1) {Number} fileSize 文件大小，单位：字节。
+ * @apiSuccess (HTTP 200 · v1) {Number} lastModified 原文件最后修改时间，Unix 毫秒时间戳。
+ * @apiSuccess (HTTP 200 · v1) {Number} completedTime 上传完成时间，Unix 毫秒时间戳。
+ * @apiSuccess (HTTP 200 · v1) {Number} expiryTime 文件到期时间，Unix 毫秒时间戳。
+ * @apiSuccess (HTTP 200 · v1) {String} fileType 文件类型的扩展名，如 jpg、mp3、pdf。
+ * @apiSuccess (HTTP 200 · v1) {String} [md5] 文件内容的 MD5 摘要。
+ * @apiSuccess (HTTP 200 · v1) {String} [sha1] 文件内容的 SHA-1 摘要。
+ * @apiSuccess (HTTP 200 · v1) {String} [fileURL] HTTP 文件访问地址。
+ * @apiSuccess (HTTP 200 · v1) {String} [fileSecureURL] HTTPS 文件访问地址。
+ * @apiSuccess (HTTP 200 · v1) {String} [directURL] 存在时返回的文件直连地址，精简表示可省略。
+ * @apiSuccess (HTTP 200 · v1) {String} [externalURL] 文件的外部来源地址。
+ * @apiSuccess (HTTP 200 · v1) {Object} [context] 业务自定义键值对象，键为字符串，值可为任意 JSON 值；无固定子字段，例如 {"scene":"inspection"}。
+ *
  * @apiError 400 缺少 <code>fileCode</code> 或 <code>context</code> 。
  * @apiError 403 未提供令牌。
  * @apiError 404 文件不存在或修改失败。
  *
- * @apiSuccessExample {json} 默认响应：修改后的文件标签
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} 默认响应：修改后的文件标签（HTTP 200）
  *     {
  *         "sn": 1498466209,
  *         "name": "modifyFile",
@@ -513,31 +574,7 @@
  *         }
  *     }
  *
- * @apiParamExample {json} 清空上下文
- *     {
- *         "token": "UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG",
- *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx",
- *         "context": {}
- *     }
- *
- * @apiParamExample {http} v1：通过请求头认证并直接返回文件标签
- *     POST http://211.157.179.37:7010/filestorage/operation/modify/
- *     Content-Type: application/json
- *     x-baize-api-token: UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG
- *     x-baize-api-version: v1
- *
- *     {
- *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx",
- *         "context": {
- *             "scene": "inspection",
- *             "tags": [
- *                 "fire"
- *             ]
- *         }
- *     }
- *
- * @apiSuccessExample {json} v1 响应：直接读取 context
- *     HTTP/1.1 200 OK
+ * @apiSuccessExample {json} v1 响应：直接读取 context（HTTP 200）
  *     {
  *         "id": 2237345138,
  *         "ownerId": 22003303,
@@ -560,18 +597,4 @@
  *         }
  *     }
  *
- * @apiParamExample {http} 完整请求示例
- *     POST http://211.157.179.37:7010/filestorage/operation/modify/
- *     Content-Type: application/json
- *
- *     {
- *         "token": "UQYrEcbPaZhHSBvJippdpPrwvIfvuPlG",
- *         "fileCode": "UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx",
- *         "context": {
- *             "scene": "inspection",
- *             "tags": [
- *                 "fire"
- *             ]
- *         }
- *     }
  */

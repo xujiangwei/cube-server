@@ -19,7 +19,7 @@ const server=http.createServer((request,response)=>{
   try{name=decodeURIComponent(url.pathname.slice(prefix.length))||'index.html';}catch{response.writeHead(400).end();return;}
   const file=path.resolve(directory,name);
   if(!file.startsWith(path.resolve(directory)+path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {response.writeHead(404).end();return;}
-  const type={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json'}[path.extname(file)] || 'application/octet-stream';
+  const type={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.png':'image/png'}[path.extname(file)] || 'application/octet-stream';
   response.writeHead(200,{'Content-Type':type});response.end(fs.readFileSync(file));
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -60,20 +60,37 @@ try {
   await page.goto(address+'/doc/api/index.html',{waitUntil:'networkidle'});
   assert.equal(await page.locator('#main article').count(),0);
   assert.equal(contentRequests.length,0,'home must not download interface bodies');
-  assert.equal(await page.locator('.group-card').count(),14);
+  const expectedGroupOrder = [
+    'Natural_Language_Processing', 'Multimodal', 'Audio_Processing', 'Compatibility', 'Harness',
+    'Knowledge', 'File_Processing', 'Data_Management', 'Contact_Service',
+    'ComputerVision', 'SpecializedDetection', 'Risk_Management', 'Psychology', 'Forest',
+  ];
+  assert.deepEqual(await page.locator('#navigation .nav-group').evaluateAll(groups =>
+    groups.map(group => group.dataset.group)), expectedGroupOrder);
+  const expectedGroupLinks = expectedGroupOrder.map(id => '#api-' + id);
+  for (const selector of ['.group-card', '#toc a[href^="#api-"]']) {
+    assert.deepEqual(await page.locator(selector).evaluateAll(links =>
+      links.map(link => link.getAttribute('href'))), expectedGroupLinks, selector);
+  }
   assert.equal(await page.locator('a[href="README.html"], a[href="SpecializedDetection.html"]').count(),0);
   await page.screenshot({path:path.join(artifacts,'home.png'),fullPage:true});
   await page.goto(address+'/doc/api/index.html#'+endpoint);
   await ready();
   assert.equal(await page.locator('#main article').count(),1);
   assert.equal(contentRequests.length,1);
-  assert(await page.locator('#main').innerText().then(text=>text.includes('UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx')));
   assert.equal(await page.locator('#version-select').count(),0,'single versions do not need a picker');
   await page.locator('[data-copy="path"]').click();
   assert.equal(await page.evaluate(()=>window.__testCopiedText),'/specialized-detection/base/:token');
-  const firstCode=await page.locator('.code-block code').first().textContent();
-  await page.locator('[data-copy="code"]').first().click();
-  assert.equal(await page.evaluate(()=>window.__testCopiedText),firstCode);
+  const urlExample = page.locator('#request-example > .example').first();
+  assert.deepEqual(await urlExample.locator('h3').allTextContents(), ['示例 URL']);
+  const exampleUrl = await urlExample.locator('pre code').textContent();
+  await urlExample.locator('[data-copy="code"]').click();
+  assert.equal(await page.evaluate(()=>window.__testCopiedText), exampleUrl);
+  const requestBody = page.locator('#request-example > details').first();
+  await requestBody.locator('summary').click();
+  const exampleBody = JSON.parse(await requestBody.locator('pre code').textContent());
+  assert.equal(exampleBody.input.files[0], 'UxUiHFebTvyQusIRBQCpANsMdYfWGlHGwVxHlbzAxepzvKBXapMJJZcNkOXiZpEx');
+  await requestBody.locator('summary').click();
   metrics.reader=await scrollMetrics();
   assert(metrics.reader.nodes<metrics.baseline?.nodes || !metrics.baseline);
   const input=page.locator('#api-search');
@@ -163,6 +180,15 @@ try {
         location.hash=entry.id;await ready;
       }
       if(document.querySelectorAll('#main article').length!==1) throw new Error('Multiple active interfaces');
+      const requestExamples = [...document.querySelectorAll('#request-example > .example')];
+      const urlExamples = requestExamples.filter(example => example.querySelector('h3, summary')?.textContent === '示例 URL');
+      if (urlExamples.length !== 1 || urlExamples[0] !== requestExamples[0]) {
+        throw new Error('Expected one example URL before other request examples for '+entry.id);
+      }
+      const url = urlExamples[0].querySelector('pre code');
+      if (!url?.getClientRects().length || !/^[a-z][a-z\d+.-]*:\/\/\S+$/i.test(url.textContent.trim())) {
+        throw new Error('Expected a visible, complete example URL for '+entry.id);
+      }
       maximum=Math.max(maximum,document.querySelectorAll('*').length);
     }
     return maximum;
@@ -176,6 +202,8 @@ try {
   const printIds = await page.locator('article').evaluateAll(articles =>
     articles.map(article => article.dataset.apiId).sort());
   assert.deepEqual(printIds, catalogIds);
+  const firstPrintExamples = await page.locator('section[id$="-request-example"] > .example:first-of-type > h3').allTextContents();
+  assert.deepEqual(firstPrintExamples, catalogIds.map(() => '示例 URL'));
   await page.emulateMedia({media:'print'});assert.equal(await page.locator('#print-button').isVisible(),false);await page.emulateMedia({media:'screen'});
   await page.setViewportSize({width:390,height:844});
   await page.goto(address+'/doc/api/index.html#'+endpoint);await ready();
@@ -190,7 +218,7 @@ try {
   assert.equal(await page.locator('#main article').count(),1);
   assert.deepEqual(errors,[]);
   fs.writeFileSync(path.join(artifacts,'metrics.json'),JSON.stringify(metrics,null,2));
-  console.log('Browser checks passed: navigation, search/IME/keyboard, lazy examples, history/reload, print, mobile, file://.');
+  console.log('Browser checks passed: navigation, search/IME/keyboard, example URL order, lazy examples, history/reload, print, mobile, file://.');
   console.log(JSON.stringify(metrics,null,2));
   console.log('Screenshots: '+artifacts);
 } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
