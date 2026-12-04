@@ -13,6 +13,7 @@ import cube.common.entity.AICapability;
 import cube.common.entity.AIGCChannel;
 import cube.common.entity.AIGCUnit;
 import cube.common.entity.Contact;
+import cube.common.entity.FileLabel;
 import cube.common.entity.MultimodalInput;
 import cube.common.entity.MultimodalOutput;
 import cube.common.state.AIGCStateCode;
@@ -45,6 +46,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class MultimodalStreamRoutingTest {
 
     private static final EventCenter CENTER = EventCenter.getInstance();
+    private static final String IMAGE_CODE = "814560f2cbc9e178b20efa67aa5329098823651e22ba5412b29b4bc71daa8042";
+    private static final String IMAGE_URL = "HTTPS://media.example.com/inspection.jpg";
     private static int assertions;
 
     public static void main(String[] args) throws Exception {
@@ -52,6 +55,7 @@ public class MultimodalStreamRoutingTest {
         FakeService service = new FakeService(cellet);
         try {
             testOmniProtocol(service, cellet);
+            testOmniVLImages(service, cellet);
             testControlRouting(service, cellet);
             testImmediateFollowup(service, cellet);
             testResponseRegistration(service, cellet);
@@ -121,6 +125,37 @@ public class MultimodalStreamRoutingTest {
             check(!service.channel.isProcessing(), "failed request releases channel");
         }
         CENTER.stop();
+    }
+
+    private static void testOmniVLImages(FakeService service, FakeCellet cellet) throws Exception {
+        service.selected = new AIGCUnit(new Contact(100009L, "domain"),
+                new AICapability("OmniVL", "Multimodal", "1.0",
+                        Collections.singletonList("understanding"), "test"), new FakeContext());
+        cellet.reset("offline", "running");
+        cellet.omitPayload = true;
+        MultimodalInput images = new MultimodalInput(new JSONObject().put("unit", "OmniVL")
+                .put("content", "Compare image 1 and image 2")
+                .put("files", new JSONArray().put(IMAGE_CODE).put(IMAGE_URL)));
+        Reply reply = new Reply();
+        check(service.submitMultimodal("token", "channel", images, 0L, null, reply) == AIGCStateCode.Ok,
+                "OmniVL accepts multiple images for synchronous analysis");
+        reply.await();
+        JSONArray forwarded = cellet.request.getJSONArray("files");
+        check(forwarded.length() == 2, "both image references reach the unit");
+        check(IMAGE_CODE.equals(forwarded.getJSONObject(0).getString("fileCode")),
+                "the uploaded image is resolved by file code");
+        check("inspection.jpg".equals(forwarded.getJSONObject(1).getString("fileName")),
+                "the HTTPS image is resolved to a file label in its original position");
+
+        MultimodalInput empty = new MultimodalInput(new JSONObject().put("unit", "OmniVL"));
+        check(service.submitMultimodal("token", "channel", empty, 0L, null, new Reply())
+                        == AIGCStateCode.InvalidParameter,
+                "OmniVL synchronous analysis requires media");
+        MultimodalInput mixedStream = new MultimodalInput(new JSONObject().put("unit", "OmniVL")
+                .put("files", new JSONArray().put("rtsp://camera/live").put(IMAGE_CODE)));
+        check(service.submitMultimodal("token", "channel", mixedStream, 0L, null, new Reply())
+                        == AIGCStateCode.InvalidParameter,
+                "OmniVL stream start takes exactly one RTSP source");
     }
 
     private static void testControlRouting(FakeService service, FakeCellet cellet) throws Exception {
@@ -525,6 +560,19 @@ public class MultimodalStreamRoutingTest {
 
         @Override
         public cube.service.aigc.AIGCStorage getStorage() { return accounting; }
+
+        @Override
+        public FileLabel getFile(String domain, String fileCode) {
+            return "domain".equals(domain) && IMAGE_CODE.equals(fileCode)
+                    ? new FileLabel(domain, fileCode, 1L, "baseline.png", 50L, 0L, 0L, 0L) : null;
+        }
+
+        @Override
+        public FileLabel downloadFile(AuthToken token, String url) {
+            return channel.getAuthToken() == token && IMAGE_URL.equals(url)
+                    ? new FileLabel("domain", "downloaded-image-code", 1L, "inspection.jpg", 50L, 0L, 0L, 0L)
+                    : null;
+        }
 
         @Override
         public AIGCUnit selectUnitByName(String name) {

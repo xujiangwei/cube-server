@@ -2326,7 +2326,12 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
         if (channelCode.trim().isEmpty()) {
             return AIGCStateCode.InvalidParameter;
         }
-        if (deadline != 0 && input.isStreamRequest()) {
+        boolean stream = input.isStreamRequest();
+        boolean omniVL = "OmniVL".equals(input.unit);
+        if (omniVL && !stream && input.fileCodes.isEmpty()) {
+            return AIGCStateCode.InvalidParameter;
+        }
+        if (stream && (deadline != 0 || omniVL)) {
             if (input.isStreamControl()) {
                 if (!input.fileCodes.isEmpty() || (input.history != null && !input.history.isEmpty())) {
                     return AIGCStateCode.InvalidParameter;
@@ -2385,11 +2390,10 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
             return AIGCStateCode.UnitNoReady;
         }
 
-        boolean stream = input.isStreamRequest();
         if (!stream && !channel.tryStartProcessing()) {
             return AIGCStateCode.Processing;
         }
-        String reservation = "OmniVL".equals(input.unit) && input.hasRtspSource() && !input.isStreamControl()
+        String reservation = omniVL && input.hasRtspSource() && !input.isStreamControl()
                 && !unit.getProcessId().isEmpty() ? reservedStreamId : null;
         MultimodalUnitMeta meta = new MultimodalUnitMeta(this, unit, channel, input, listener,
                 !stream, deadline, reservation);

@@ -158,10 +158,11 @@ public class MultimodalUnitMeta extends UnitMeta implements Runnable {
                     }
                 }
 
-                // 处理文件
+                // 按输入顺序将文件码和 HTTP(S) URL 解析为文件标签。
                 List<FileLabel> fileLabelList = new ArrayList<>();
                 for (String fileItem : this.input.fileCodes) {
-                    if (fileItem.startsWith("http")) {
+                    if (fileItem.regionMatches(true, 0, "http://", 0, 7)
+                            || fileItem.regionMatches(true, 0, "https://", 0, 8)) {
                         // 下载文件
                         FileLabel fileLabel = this.service.downloadFile(this.channel.getAuthToken(), fileItem);
                         if (null != fileLabel) {

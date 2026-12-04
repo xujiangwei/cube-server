@@ -81,18 +81,20 @@ PDF、图片、表格、报告、OCR 和音频转写复用 Input、任务和 Art
 
 ## 多模态图片与实时视频
 
-单次图片、视频分析使用 [多模态数据推理](output/index.html#api-Multimodal-多模态数据推理)，实时 RTSP(S) 分析使用 [流式多模态推理](output/index.html#api-Multimodal-流式多模态推理)。先创建频道，上传媒体并确认可查询后使用文件码；实时视频则直接提供视频源地址。
+单次图片、视频分析使用 [多模态数据推理](output/index.html#api-Multimodal-多模态数据推理)，实时 RTSP(S) 分析使用 [流式多模态推理](output/index.html#api-Multimodal-流式多模态推理)。先创建频道。单次分析可提供已上传的文件码或服务端可访问的 HTTP(S) 媒体 URL。实时分析直接提供 RTSP(S) 视频源地址。
 
 | 模型 | 建议使用场景 | 读取结果 |
 | --- | --- | --- |
 | `OmniGround` | 在图片或实时监控画面上标出目标位置，例如定位截图里的按钮，或在出入口画面中标出行人和车辆。 | 图片的框和点从 `resultPayload.refs` 读取。实时画面从 `option.output.url` 查看。 |
 | `OmniPerception` | 按描述查找或清点目标、读取指定区域的文字，或在监控命中后发送画面供复核。例如找屋顶水箱或读取设备铭牌。 | 单图读取 `answer` 和目标框。计数结果在 `answer` 中。实时命中通过 HTTP(S) 回调发送图片。 |
-| `OmniVL` | 按时间梳理视频中发生的事情，例如总结一段巡检录像，或分段记录出入口活动。 | 录像分析读取 `answer`。实时片段通过 JSON 回调返回文字 `response`。 |
+| `OmniVL` | 围绕一张或多张图片问答、对比巡检照片，也可梳理录像或分段记录出入口活动。 | 图片和录像分析读取 `answer`。实时片段通过 JSON 回调返回文字 `response`。 |
 | `OmniMultimodal` | 根据照片回答问题、对比变化或整理记录，例如比较同一区域的基准图和待检图，找疑似新增的地面液渍。 | 读取 `answer`。 |
 
 实时会话全部使用 POST：`start` → 保存字符串 `streamId` → `status` 确认状态 → 接收结果 → 按需 `update` → `stop` → `status` 确认 `stopped` 或 `failed`。查询和停止时 `input.content` 可省略或传 `""`，`input.files/history` 可省略或传 `[]`；控制请求的 `option` 仅接受 `operation`、`streamId`。沿用创建会话的用户身份、频道和模型，同一频道顺序发送控制请求。`sn` 是请求流水号，不能用来代替 `streamId`。
 
 Omni 请求统一使用 `option.operation/task/parameters/output`，旧的平铺 `lang/mode/bboxList`、`callbackUrl/outputUrl` 以及 `detect/ground_gui` 等旧任务名不再支持。REST 的 `files` 接受已上传的文件码或服务端可访问的 HTTP(S) 媒体 URL。`content` 中的 URL 按提示词原样传递。
+
+用 `OmniVL` 或 `OmniMultimodal` 做图片问答时，将一张或多张图片的文件码或 URL 放入 `input.files`。两种来源可混用，图片按数组顺序提供给模型。`OmniVL` 的单次请求可分析一组图片或一个视频。图片默认每个文件不超过 512 MiB，单次请求合计不超过 33177600 源像素。URL 下载还受文件存储的 50 MiB 上限约束。
 
 OmniVL 视频文件默认不超过 512 MiB、3600 秒及 33177600 源像素，须有可用视频轨道和有限正时长。服务端默认最多抽取 32 帧，按比例缩小至不超过 1280×720；探测与解码共用默认 30 秒时限。实际限额由服务提供方配置，不能通过请求参数修改。视频不符时压缩、裁剪或转码后重新上传；繁忙时延迟重试。
 

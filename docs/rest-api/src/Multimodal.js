@@ -13,14 +13,15 @@
  *                 <div class="table-scroll" tabindex="0" role="region" aria-label="多模态模型选择"><table><thead><tr><th>模型</th><th>建议使用场景</th><th>结果读取</th></tr></thead><tbody>
  *                 <tr><td>OmniGround</td><td>在图片上标出目标位置。例如框出照片里的设备，或定位界面截图中的按钮和文字。</td><td>resultPayload.refs 中的 boxes 或 points。</td></tr>
  *                 <tr><td>OmniPerception</td><td>按描述检查一张图片。例如找出屋顶上的水箱、统计货架上的纸箱，或读取设备铭牌上的文字。</td><td>answer 中的文字，以及 resultPayload.refs 中的目标框。</td></tr>
- *                 <tr><td>OmniVL</td><td>回看一段录像并梳理事情的先后顺序。例如总结巡检录像，或描述车辆驶入、停靠和离开的过程。</td><td>answer 中的视频分析文字，基于视频中采样的画面。</td></tr>
+ *                 <tr><td>OmniVL</td><td>围绕一张或多张图片问答，或梳理一段录像中事件的先后顺序。例如比较两张巡检照片，或总结一段巡检录像。</td><td>answer 中的文字回答。</td></tr>
  *                 <tr><td>OmniMultimodal</td><td>围绕一张或多张图片提问、比较变化或整理记录。例如对比基准图与待检图，判断地面是否出现疑似水渍或油渍。</td><td>answer 中的回答。</td></tr>
  *                 </tbody></table></div>
  *                 <p>REST 应答的文字字段为 <code>answer</code>。绘制目标框、定位点时读取 <code>resultPayload</code>，坐标以原图像素为单位，缩放显示时按返回的 width、height 换算。空 refs 表示没有返回目标位置；OCR、问答等任务仍可在 answer 中返回文字。计数结果由 answer 描述，不提供独立的 count 字段。</p>
  *                 <p>扩展参数统一放在 <code>option.parameters</code>；仅支持新任务名和字段结构，旧的 detect、ground_gui、平铺 lang/mode 等字段会被拒绝。GUI 定位选择 <code>task="gui_grounding"</code>：parameters.outputType 默认为 box，从 refs[].boxes 读取边界框；设为 point 时从 refs[].points 读取定位点。接口只返回位置，不执行界面操作。</p>
  *                 <p>区域描述与 OCR 应同时提供 bboxList 和从 0 开始的 targetRegionIndexes；vqa 直接对整图提问，省略这两个字段。只发送所选模型和任务支持的选项。下方应答展示代表性结果，文字与坐标以实际输入为准。</p>
+ *                 <p>OmniVL 图片理解可传一张或多张图片。数组元素可以混用已上传的文件码和服务端可访问的 HTTP(S) 图片 URL。有顺序的任务按编号在 content 中引用，例如“比较图 1 和图 2”。默认每个图片文件不超过 512 MiB，单次请求全部图片合计不超过 33177600 源像素。HTTP(S) URL 还受文件存储的 50 MiB 下载上限约束。</p>
  *                 <p>OmniVL 视频默认限制为 512 MiB、3600 秒、源画面不超过 33177600 像素（例如 7680×4320）；视频须有可用视频轨道和有限正时长。默认最多抽取 32 帧，保持比例缩小至不超过 1280×720，不放大；探测与解码共用默认 30 秒时限。限制由服务提供方配置，不能通过 option.parameters 调整。文件不符时压缩、裁剪或转码后重新上传；资源繁忙时稍后重试。文件码及 URL 下载得到的视频同样适用这些限制。</p>
- *                 <p>可选字段可直接省略；显式 null、未知字段或不适用于所选任务的字段会被拒绝。非空 history 仅适用于 OmniMultimodal；该模型支持纯文字对话，content 和 files 至少一项非空。其余模型的同步分析必须提供一个媒体文件。同步分析的 output 应省略或为 {}。</p>
+ *                 <p>可选字段可直接省略；显式 null、未知字段或不适用于所选任务的字段会被拒绝。非空 history 仅适用于 OmniMultimodal；该模型支持纯文字对话，content 和 files 至少一项非空。其余模型的同步分析必须提供媒体文件。同步分析的 output 应省略或为 {}。</p>
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/multimodal/base/{token}
@@ -103,7 +104,35 @@
  *         }
  *     }
  *
- * @apiParamExample {json} OmniVL 任务示例
+ * @apiParamExample {json} OmniVL - 单张图片问答（使用文件码）
+ *     {
+ *         "channel": "mnxRSaLdPuHEVaKX",
+ *         "input": {
+ *             "unit": "OmniVL",
+ *             "content": "图中仪表的读数是多少？",
+ *             "files": [
+ *                 "814560f2cbc9e178b20efa67aa5329098823651e22ba5412b29b4bc71daa8042"
+ *             ],
+ *             "option": {
+ *                 "task": "understanding"
+ *             }
+ *         }
+ *     }
+ *
+ * @apiParamExample {json} OmniVL - 双图对比（混用文件码和 URL）
+ *     {
+ *         "channel": "mnxRSaLdPuHEVaKX",
+ *         "input": {
+ *             "unit": "OmniVL",
+ *             "content": "对照图 1 的基准照片，描述图 2 中设备外观的变化。",
+ *             "files": [
+ *                 "8759c6c1066b7ff6b5cf17731fec08dc3aff76dd7d052cc9b84272806cc78f53",
+ *                 "https://my.domain.com/images/inspection.jpg"
+ *             ]
+ *         }
+ *     }
+ *
+ * @apiParamExample {json} OmniVL - 单个视频分析
  *     {
  *         "channel": "mnxRSaLdPuHEVaKX",
  *         "input": {
@@ -318,11 +347,11 @@
  * @apiBody {String} channel 通道的频道码。
  * @apiBody {Object} input 多模态输入信息。
  * @apiBody {String} [input.unit=OmniGround] 模型名称；建议显式指定，取值见上方模型表。
- * @apiBody {String} [input.content] 当前提示词，省略时为 ""。此字段中的 URL 按文本处理。OmniMultimodal 的语音问题可使用已上传的 WAV/MP3 文件码。OmniPerception 除区域任务外必须非空。OmniGround 的 text_detection 或使用 parameters.categories 的 detection 可省略。OmniVL 为空时使用内置描述提示词。
+ * @apiBody {String} [input.content] 当前提示词，省略时为 ""。此字段中的 URL 按文本处理。OmniMultimodal 的语音问题可使用已上传的 WAV/MP3 文件码。OmniPerception 除区域任务外必须非空。OmniGround 的 text_detection 或使用 parameters.categories 的 detection 可省略。OmniVL 为空时使用对应媒体的内置描述提示词。
  * @apiBody {Object[]} [input.history] OmniMultimodal 的文字对话上下文，每项包含 query 和 answer；后续请求按需提交完整上下文。
  * @apiBody {String} input.history.query 每条历史对话中的用户输入。
  * @apiBody {String} input.history.answer 每条历史对话中的模型输出。
- * @apiBody {String[]} [input.files] 已上传的 64 字符文件码或服务端可访问的 HTTP(S) 媒体 URL，按数组顺序读取。OmniGround、OmniPerception 必须提供一张图片。OmniVL 必须提供一个视频。OmniMultimodal 可提供多张图片，做双图对比时依次传入基准图和待检图。
+ * @apiBody {String[]} [input.files] 已上传的 64 字符文件码或服务端可访问的 HTTP(S) 媒体 URL，按数组顺序读取。OmniGround、OmniPerception 各传一张图片。OmniVL 传一张或多张图片，或传一个视频。OmniVL 和 OmniMultimodal 做双图对比时依次传入基准图和待检图。
  * @apiBody {Object} [input.option] 指定的任务描述。
  * @apiBody {String} [input.option.operation=analyze] 同步分析使用 analyze；RTSP 输入默认 start，参见流式接口。
  * @apiBody {Object} [input.option.parameters] 图片任务的扩展参数；OmniVL、OmniMultimodal 仅接受空对象。视频抽帧、分辨率、并发及推理预算由服务端配置。
@@ -494,7 +523,21 @@
  *         }
  *     }
  *
- * @apiSuccessExample {json} OmniVL 应答示例（HTTP 200）
+ * @apiSuccessExample {json} OmniVL - 单张图片问答（HTTP 200）
+ *     {
+ *         "sn": 887736222,
+ *         "timestamp": 1789131416787,
+ *         "unit": "OmniVL",
+ *         "answer": "仪表显示 23.5 °C。",
+ *         "thought": "",
+ *         "resultPayload": {},
+ *         "usage": {
+ *             "inputTokens": 318,
+ *             "outputTokens": 10
+ *         }
+ *     }
+ *
+ * @apiSuccessExample {json} OmniVL - 单个视频分析（HTTP 200）
  *     {
  *         "sn": 887736221,
  *         "timestamp": 1789131416787,
