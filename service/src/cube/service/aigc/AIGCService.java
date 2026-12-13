@@ -1145,7 +1145,7 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
     /**
      * 创建新用户。
      *
-     * <p>生成 10 位随机联系人 ID（冲突时重试），签发 10 年有效期的访问令牌，
+     * <p>生成 10 位随机联系人 ID（冲突时重试），签发 99 年有效期的访问令牌，
      * 并以随机名称与「未登录」显示名注册为联系人。</p>
      *
      * @param appAgent 应用代理标识。
@@ -1156,7 +1156,7 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
     public User createUser(String appAgent, Device device, String channel) {
         final String domain = AuthConsts.DEFAULT_DOMAIN;
         final String appKey = AuthConsts.DEFAULT_APP_KEY;
-        final long tokenDuration = 10L * 365 * 24 * 60 * 60 * 1000;
+        final long tokenDuration = 99L * 365 * 24 * 60 * 60 * 1000;
 
         User user = null;
 
@@ -1181,7 +1181,7 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
 
         // 创建令牌
         AuthService authService = this.getAuthService();
-        // 10年有效时长
+        // 99年有效时长
         AuthToken authToken = authService.applyToken(domain, appKey, id, tokenDuration);
 
         String name = "ME" + Utils.randomNumberString(8);
