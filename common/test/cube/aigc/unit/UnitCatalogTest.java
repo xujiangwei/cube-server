@@ -17,7 +17,22 @@ public final class UnitCatalogTest {
         UnitCatalog catalog = UnitCatalog.installed(); // Also checks Python/Java canonical digest parity.
         check("41a0b7e8ade1eb99d22b7ddc893876e1a0c02d667f0ce1f664dca33ef223896c".equals(
                 UnitJson.digest(new JSONObject().put("text", "</script>\u0085\u2028\ud83d\ude00\n").put("ratio", 1e-7))));
-        check(catalog.operations().size() >= 51);
+        check(catalog.operations().size() >= 53);
+        UnitOperationDescriptor image = catalog.operation("generating-image.generate.v1");
+        check("GeneratingImage".equals(image.unitName));
+        check("1c81f4b002a88043b3900e87a8b5921859e08228c95f2f595dfacebd2c43f534".equals(image.descriptorDigest));
+        JSONObject imageOptions = image.inputSchema().getJSONObject("properties").getJSONObject("option").getJSONObject("properties");
+        check(imageOptions.getJSONObject("width").getInt("multipleOf") == 16);
+        check(imageOptions.getJSONObject("seed").getLong("maximum") == 4294967295L);
+        for (String name : new String[]{"detect", "segment"}) {
+            UnitOperationDescriptor forest = catalog.operation("omniforest." + name + ".v1");
+            check("OmniForest".equals(forest.unitName));
+            check(("units.omniforest." + name).equals(forest.toolName));
+            JSONObject input = forest.inputSchema();
+            check(input.getJSONArray("required").length() == 1 && "files".equals(input.getJSONArray("required").getString(0)));
+            check(input.getJSONObject("properties").getJSONObject("files").getInt("maxItems") == 1);
+            check(input.getJSONObject("properties").has("scoreThreshold"));
+        }
         for (UnitOperationDescriptor descriptor : catalog.operations()) {
             JSONObject publicValue = descriptor.toJSON();
             check(!publicValue.has("adapterId") && !publicValue.has("binding") && !publicValue.has("source"));

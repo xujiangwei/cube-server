@@ -10,7 +10,7 @@
  * @apiVersion 1.0.0
  * 
  * @apiDescription 创建对话会话，以频道码隔离不同会话的上下文。提供参与人名称 <code>participant</code>，可按已开通能力指定 <code>unit</code>。
- *                 <p>保存返回的 <code>code</code>，在聊天、多模态或知识库问答请求中作为频道码使用；该字段是字符串频道标识。频道空闲 30 分钟后会失效，后续请求提示频道不可用时重新申请。</p>
+ *                 <p>文生图调用指定 <code>unit=GeneratingImage</code>。保存返回的 <code>code</code>，在聊天、文生图、多模态或知识库问答请求中作为频道码使用；该字段是字符串频道标识。频道空闲 30 分钟后会失效，后续请求提示频道不可用时重新申请。</p>
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/aigc/channel/{token}
@@ -23,7 +23,7 @@
  * @apiParam {String} token 授权令牌。
  * 
  * @apiBody {String} participant 对话参与人名称。
- * @apiBody {String} [unit] 指定该频道使用的大模型单元。默认值：<code>Baize</code>。
+ * @apiBody {String} [unit] 指定该频道使用的大模型单元。默认值：<code>Baize</code>；文生图使用 <code>GeneratingImage</code>。
  *
  * @apiSuccess {String} code 频道代码。
  * @apiSuccess {Number} creationTime 创建时间戳。
@@ -58,11 +58,11 @@
  *         "language": "cn"
  *     }
  * 
- * @apiError 400 服务节点访问错误。
- * @apiError 401 Token 无效。
- * @apiError 403 参数错误。
- * @apiError 404 必填参数错误。
- * @apiError 406 请求过于频繁，被限流。
+ * @apiError 400 参数非法或参与人名称不被接受。
+ * @apiError 401 Token 无效或过期。
+ * @apiError 429 请求过于频繁、频道正忙或频道数量已达上限。
+ * @apiError 503 指定的文生图单元或 service 未就绪。
+ * @apiError 504 文生图频道申请应答超时。
  *
  */
 
@@ -73,7 +73,7 @@
  * @apiVersion 1.0.0
  * 
  * @apiDescription 使用申请频道时返回的字符串频道码查询当前会话，填入查询参数 <code>cc</code>。
- *                 <p>读取 <code>processing</code> 判断是否仍有请求正在处理，使用 <code>rounds</code> 展示对话轮数；存在 <code>lastRecord</code> 时可展示最近一次生成内容。HTTP 404 时检查频道码，失效后重新申请。</p>
+ *                 <p>读取 <code>processing</code> 判断是否仍有请求正在处理。文生图频道同时返回最近一次 <code>imageTask</code>，状态为 <code>queued</code>、<code>running</code>、<code>succeeded</code> 或 <code>failed</code>；存在 <code>lastRecord</code> 时可展示最近一次生成内容。HTTP 403 表示 Token 不属于频道，HTTP 404 表示频道不存在或已回收。</p>
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/aigc/channel/{token}?cc=mnxRSaLdPuHEVaKA
@@ -89,7 +89,10 @@
  * 
  * @apiError 400 未提供频道码。
  * @apiError 401 Token 无效。
+ * @apiError 403 Token 不属于频道。
  * @apiError 404 频道不存在或已超时销毁。
+ * @apiError 503 频道所属 service 不可用。
+ * @apiError 504 频道查询应答超时。
  *
  * @apiSuccessExample {json} 空闲频道：尚无对话记录（HTTP 200）
  *     {
@@ -111,7 +114,13 @@
  * @apiSuccess {Number} totalQueryWords 累计提问字数。
  * @apiSuccess {Number} totalAnswerWords 累计回答字数。
  * @apiSuccess {Number} lastMetaSn 最近一次请求的关联序号。
+ * @apiSuccess {Object} [imageTask] 最近一次文生图任务；频道只保留最近一次任务状态。
+ * @apiSuccess {Number} imageTask.sn 文生图任务序号，与对应 <code>lastRecord.sn</code> 关联。
+ * @apiSuccess {String} imageTask.unit 文生图单元名。
+ * @apiSuccess {String} imageTask.status <code>queued</code>、<code>running</code>、<code>succeeded</code> 或 <code>failed</code>。
+ * @apiSuccess {Number} imageTask.stateCode AIGC 状态码。
  * @apiSuccess {Object} [lastRecord] 最近一次生成记录；尚无记录时不返回。
+ *                 文生图成功结果从 <code>lastRecord.resultPayload.images[].fileLabel</code> 读取，图片下载地址使用返回的文件 URL。
  *
  */
 

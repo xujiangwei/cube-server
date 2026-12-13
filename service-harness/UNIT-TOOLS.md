@@ -76,7 +76,7 @@ Python `cube/aigc_service.py` 的 `executeTextToImage` 当前为空实现；源�
 | Spider | URL 内容提取及正式声明的解析操作 | 抓取适配器；沿用获准来源契约，输入使用 sourceRef 等受控引用 |
 | Psychology | 已实现的绘画检查、绘画/指标预测、语音情绪等公开操作 | 复用对应 Service 入口；按实际依赖校验 CV、文件和模型就绪 |
 | CV Service | 条码识别/合成、目标检测、姿态、手部关键点、裁纸、相似度 | CV 端点适配器；为现有端点补能力报告、实例路由及物理回执 |
-| 插件 Unit，现有 OmniForest | 插件正式声明的全部业务 Action；OmniForest 包含树冠检测 | 复用插件注册和调用器，补操作 schema、描述摘要及统一执行身份 |
+| 插件 Unit，现有 OmniForest | 插件正式声明的全部业务 Action；OmniForest 包含树冠检测和树冠分割 | 复用插件注册和调用器，补操作 schema、描述摘要及统一执行身份 |
 
 逐操作清单至少包含 `unitName`、公开操作、来源实现、适配器、输入/输出 schema、执行模式、权限、effect、依赖、工具名、协议回归用例。静态内置注册、Python Action 注册、CV 业务入口、插件声明和运行时能力报告交叉核对；无描述的正式操作直接导致覆盖检查失败，不能静默跳过。
 
@@ -134,6 +134,7 @@ Harness worker 与模型 Unit 保持不同身份体系：前者继续使用独�
 | 技能包 | 工具示例 | 固定操作 |
 | --- | --- | --- |
 | `units/omniforest` | `units.omniforest.detect` | `omniforest.detect.v1` |
+| `units/omniforest` | `units.omniforest.segment` | `omniforest.segment.v1` |
 | `units/omni-ground` | `units.omni-ground.analyze` | `omni-ground.analyze.v1` |
 | `units/speech` | `units.speech.recognize` | `speech.recognize.v1` |
 | `units/knowledge` | `units.knowledge.activate-document` | `knowledge.activate-document.v1` |

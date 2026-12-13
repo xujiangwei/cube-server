@@ -11,6 +11,8 @@ import cell.util.log.Logger;
 import cube.common.entity.AIGCUnit;
 
 import java.util.Collection;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Deque;
 import java.util.Map;
 import java.util.Queue;
@@ -168,6 +170,10 @@ public class UnitQueueExecutor {
         this.submitQueue(queueMap, ConcurrentLinkedQueue::new, meta, false);
     }
 
+    public boolean trySubmit(Map<String, Queue<UnitMeta>> queueMap, UnitMeta meta) {
+        return this.trySubmitQueue(queueMap, ConcurrentLinkedQueue::new, meta, false);
+    }
+
     /**
      * 元任务入队并触发排空（独占模式），支持插入队首。
      *
@@ -182,8 +188,13 @@ public class UnitQueueExecutor {
      */
     public <Q extends Queue<UnitMeta>> void submitQueue(Map<String, Q> queueMap, Supplier<Q> factory,
                                                        UnitMeta meta, boolean toFirst) {
+        this.trySubmitQueue(queueMap, factory, meta, toFirst);
+    }
+
+    private <Q extends Queue<UnitMeta>> boolean trySubmitQueue(Map<String, Q> queueMap, Supplier<Q> factory,
+                                                              UnitMeta meta, boolean toFirst) {
         if (!this.checkMeta(meta)) {
-            return;
+            return false;
         }
 
         final AIGCUnit unit = meta.unit;
@@ -229,10 +240,29 @@ public class UnitQueueExecutor {
             try {
                 this.unitExecutor.execute(() -> this.drain(unit, queue, key));
             } catch (Exception e) {
-                // 线程池不可用（服务正在停止）：撤销占位，避免队列永久滞留。
-                this.drainingMap.remove(key);
-                unit.setRunning(false);
+                this.rejectQueue(unit, queue, key);
                 Logger.w(this.getClass(), "#submitQueue - Can NOT start drain task", e);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void rejectQueue(AIGCUnit unit, Queue<UnitMeta> queue, DrainKey key) {
+        List<UnitMeta> rejected = new ArrayList<>();
+        synchronized (queue) {
+            UnitMeta pending;
+            while ((pending = queue.poll()) != null) {
+                rejected.add(pending);
+            }
+            this.drainingMap.remove(key);
+            unit.setRunning(false);
+        }
+        for (UnitMeta pending : rejected) {
+            try {
+                pending.onRejected();
+            } catch (RuntimeException error) {
+                Logger.w(this.getClass(), "#rejectQueue - Callback failed", error);
             }
         }
     }
@@ -319,8 +349,7 @@ public class UnitQueueExecutor {
             // 注意这里不能再有 finally 释放单元：正常退出路径已在队列锁内释放，
             // 锁外再释放一次会覆盖「刚抢占成功的新排空任务」所占用的单元。
             Logger.e(this.getClass(), "#drain - Unexpected error", t);
-            this.releaseDrainKey(queue, drainKey);
-            unit.setRunning(false);
+            this.rejectQueue(unit, queue, drainKey);
         }
     }
 

@@ -239,7 +239,7 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
         this.specializedDetections = new SpecializedDetectionScheduler(this);
         this.completions = new ChatCompletionService(this, cellet);
         // 频道创建需要把令牌码解析为访问令牌，这里注入解析器，避免频道管理器反向依赖服务
-        this.channelManager = new ChannelManager(cellet, token -> this.getAuthService().getToken(token));
+        this.channelManager = new ChannelManager(cellet, this::getToken);
         this.waitingVoiceStreamSinks = new ConcurrentHashMap<>();
         this.speechModuleListeners = new CopyOnWriteArrayList<>();
         this.tokenizer = new Tokenizer();
@@ -1855,6 +1855,22 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
     }
 
     /**
+     * 申请指定单元的频道。文生图频道必须在创建时确认对应单元已接入，
+     * 后续请求才能稳定回到 dispatcher 已选择的 service。
+     *
+     * @param token       访问令牌码。
+     * @param participant 参与方名称。
+     * @param unit        指定单元名。
+     * @return 被拒绝或单元未就绪时返回 {@code null}。
+     */
+    public AIGCChannel requestChannel(String token, String participant, String unit) {
+        if (ModelConfig.isTextToImageUnit(unit) && this.selectUnitByName(unit) == null) {
+            return null;
+        }
+        return this.channelManager.request(token, participant);
+    }
+
+    /**
      * 停止频道正在进行的操作。
      *
      * @param channelCode 指定频道码。
@@ -1956,13 +1972,10 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
         }
 
         // 如果频道正在应答上一次问题，则返回 null
-        if (channel.isProcessing()) {
+        if (!channel.tryStartProcessing()) {
             Logger.w(AIGCService.class, "#generateText - Channel is processing: " + channelCode);
             return false;
         }
-
-        // 设置为正在处理
-        channel.setProcessing(true);
 
         // 查找有该能力的单元
         // 优先按照单元名称进行检索，然后按照描述进行检索
@@ -2494,41 +2507,48 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
      * 单元非文生图类型返回 {@code false}。
      */
     public boolean generateImage(UsageContext accounting, AIGCChannel channel, String text, String unitName, TextToImageListener listener) {
+        try {
+            return this.submitTextToImage(accounting, channel,
+                    new TextToImageInput(new JSONObject().put("unit", unitName)
+                            .put("content", text)), listener) == AIGCStateCode.Ok;
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
+    /** 提交文生图任务，返回可供 REST 层保留的明确受理状态。 */
+    public AIGCStateCode submitTextToImage(UsageContext accounting, AIGCChannel channel,
+                                           TextToImageInput input, TextToImageListener listener) {
         if (!this.isStarted()) {
-            return false;
+            return AIGCStateCode.UnitNoReady;
         }
-
-        // 如果频道正在应答上一次问题，则返回 null
+        if (channel == null || input == null) {
+            return AIGCStateCode.InvalidParameter;
+        }
         if (channel.isProcessing()) {
-            Logger.w(AIGCService.class, "#generateImage - Channel is processing: " + channel.getCode());
-            return false;
+            return AIGCStateCode.Busy;
         }
-
-        // 设置为正在处理
-        channel.setProcessing(true);
-
-        // 查找有该能力的单元
-        AIGCUnit unit = this.selectUnitByName(unitName);
-        if (null == unit || !ModelConfig.isTextToImageUnit(unitName)) {
-            Logger.w(AIGCService.class, "No text to image unit: " + unitName);
-            channel.setProcessing(false);
-            return false;
+        if (!ModelConfig.isTextToImageUnit(input.unit)) {
+            return AIGCStateCode.InvalidParameter;
         }
-
-//        unit = this.selectUnitBySubtask(AICapability.Multimodal.TextToImage);
-//        if (null == unit) {
-//            Logger.w(AIGCService.class, "No text to image unit setup in server");
-//            channel.setProcessing(false);
-//            return false;
-//        }
-
-        final UnitMeta meta = new TextToImageUnitMeta(this, unit, channel, text, listener);
+        AIGCUnit unit = this.selectUnitByName(input.unit);
+        if (unit == null) {
+            return AIGCStateCode.UnitNoReady;
+        }
+        TextToImageUnitMeta meta = new TextToImageUnitMeta(this, unit, channel, input, listener);
+        if (!channel.beginImageTask(meta.getSn(), input.unit)) {
+            return AIGCStateCode.Busy;
+        }
         meta.usageContext = accounting;
-
-        // 取队列 → 起任务 → 收尾，统一由单元任务队列执行器处理
-        this.taskExecutor.submitTextToImage(meta);
-
-        return true;
+        try {
+            if (this.taskExecutor.submitTextToImage(meta)) {
+                return AIGCStateCode.Ok;
+            }
+        } catch (RuntimeException unavailable) {
+            Logger.w(getClass(), "TextToImage queue unavailable", unavailable);
+        }
+        meta.onRejected();
+        return AIGCStateCode.UnitNoReady;
     }
 
     /**

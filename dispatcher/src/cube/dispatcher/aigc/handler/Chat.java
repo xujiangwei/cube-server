@@ -12,6 +12,8 @@ import cube.aigc.ModelConfig;
 import cube.common.entity.AIGCChannel;
 import cube.common.entity.GeneratingOption;
 import cube.common.entity.GeneratingRecord;
+import cube.common.entity.TextToImageInput;
+import cube.common.state.AIGCStateCode;
 import cube.dispatcher.aigc.Manager;
 import org.eclipse.jetty.http.HttpStatus;
 import org.eclipse.jetty.server.handler.ContextHandler;
@@ -43,7 +45,7 @@ public class Chat extends ContextHandler {
         public void doPost(HttpServletRequest request, HttpServletResponse response) {
             String token = this.getApiToken(request);
             if (!Manager.getInstance().checkToken(token, this.getDevice(request))) {
-                this.respond(response, HttpStatus.UNAUTHORIZED_401, this.makeError(HttpStatus.UNAUTHORIZED_401));
+                this.respondAIGCError(response, AIGCStateCode.NoToken);
                 this.complete();
                 return;
             }
@@ -58,6 +60,7 @@ public class Chat extends ContextHandler {
             boolean recordable = true;
             boolean networking = false;
             JSONArray categories = null;
+            TextToImageInput imageInput = null;
             try {
                 JSONObject json = this.readBodyAsJSONObject(request);
                 channelCode = json.has("channel") ? json.getString("channel") : json.getString("code");
@@ -67,7 +70,14 @@ public class Chat extends ContextHandler {
                     unit = json.getString("unit");
                 }
 
-                if (json.has("option")) {
+                pattern = json.optString("pattern", Consts.PATTERN_CHAT);
+                if (ModelConfig.GENERATING_IMAGE_UNIT.equalsIgnoreCase(unit.trim())
+                        && Consts.PATTERN_CHAT.equalsIgnoreCase(pattern)) {
+                    if (channelCode.trim().isEmpty()) {
+                        throw new IllegalArgumentException("Empty channel");
+                    }
+                    imageInput = new TextToImageInput(json);
+                } else if (json.has("option")) {
                     option = new GeneratingOption(json.getJSONObject("option"));
                 }
 
@@ -96,8 +106,14 @@ public class Chat extends ContextHandler {
                 }
             } catch (Exception e) {
                 Logger.e(Chat.class, "#doPost - Read body failed", e);
-                this.respond(response, HttpStatus.FORBIDDEN_403, this.makeError(HttpStatus.FORBIDDEN_403));
+                this.respondAIGCError(response, AIGCStateCode.InvalidParameter);
                 this.complete();
+                return;
+            }
+
+            if (imageInput != null) {
+                respondAIGCReply(response, Manager.getInstance().submitTextToImage(token, channelCode, imageInput));
+                complete();
                 return;
             }
 
@@ -133,6 +149,9 @@ public class Chat extends ContextHandler {
                     }
                     if (null != record.answerFileLabels) {
                         responseData.put("fileLabels", record.outputAnswerFileLabelArray());
+                    }
+                    if (record.resultPayload != null) {
+                        responseData.put("resultPayload", record.resultPayload);
                     }
 
                     this.respondOk(response, responseData);

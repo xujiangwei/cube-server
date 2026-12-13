@@ -82,8 +82,20 @@ def build_catalog():
 
     u = unit("unit.multimodal", "OmniMultimodal", "multimodal", "cube.unit_multimodal", "MultimodalUnit", "multimodalUnit")
     operation(u, "analyze", "理解文本及获准的图像、音频或视频输入", dict(content=text(4096, 0), files=FILES),
-              ("content",), "multimodal", "executeMultimodal", method="execute",
+              ("content",), "multimodal", "dispatchMultimodal", method="execute",
               media=("image/jpeg", "image/png", "audio/*", "video/*"), usage="tokens")
+
+    u = unit("unit.generating_image", "GeneratingImage", "generating-image",
+             "cube.unit_generating_image", "GeneratingImageUnit", "generatingImage")
+    image_option = obj(dict(width=dict(number(16, 2147483647, True), multipleOf=16),
+                            height=dict(number(16, 2147483647, True), multipleOf=16),
+                            numInferenceSteps=number(1, 2147483647, True),
+                            seed=number(0, 4294967295, True)))
+    image_option.pop("required")
+    operation(u, "generate", "根据提示词生成一张 PNG 图片并返回文件标签和生成参数",
+              dict(content=text(4096), option=image_option), ("content",),
+              "textToImage", "executeTextToImage", method="execute", effect="write", mode="job")
+    operations[-1]["outputMediaTypes"] = ["image/png", "application/json"]
 
     for key, name, slug, module, cls, attr, tasks, update in (
         ("unit.omni_perception", "OmniPerception", "omni-perception", "cube.unit_omni_perception", "OmniPerceptionUnit", "omniPerceptionUnit",
@@ -106,7 +118,7 @@ def build_catalog():
                              bboxList=array(array(number(0, 100000), 4, 4), 100),
                              targetRegionIndexes=array(number(0, 99, True), 100, 1))
             req.append("task")
-        operation(u, "analyze", "分析单个获准媒体输入", props, req, "multimodal", "executeMultimodal",
+        operation(u, "analyze", "分析单个获准媒体输入", props, req, "multimodal", "dispatchMultimodal",
                   method="execute", media=("video/*",) if tasks is None else ("image/jpeg", "image/png"),
                   mode="job" if tasks is None else "sync", usage="tokens", fixed=dict(operation="analyze"))
         start_props = dict(content=text(4096, 0))
@@ -116,7 +128,7 @@ def build_catalog():
         start_props.update(sourceRef=REF, maxDurationSeconds=number(1, 86400, True))
         operation(u, "start", "开始有时长限制的媒体分析会话", start_props,
                   [k for k in req if k != "files"] + ["sourceRef", "maxDurationSeconds"],
-                  "multimodal", "executeMultimodal", method="execute", effect="session-control", mode="session",
+                  "multimodal", "dispatchMultimodal", method="execute", effect="session-control", mode="session",
                   media=("video/rtsp",), usage="video-seconds", fixed=dict(operation="start"))
         for control in (("status", "查询"), ("update", "更新"), ("stop", "停止")):
             if control[0] == "update" and not update:
@@ -127,7 +139,7 @@ def build_catalog():
                 properties["content"] = text(4096)
                 required.append("content")
             operation(u, control[0], control[1] + "媒体分析会话", properties, required,
-                      "multimodal", "executeMultimodal", method="execute",
+                      "multimodal", "dispatchMultimodal", method="execute",
                       effect="read-only" if control[0] == "status" else "session-control",
                       fixed=dict(operation=control[0]))
 
@@ -217,6 +229,8 @@ def build_catalog():
     u = unit("plugin.omniforest.OmniForest", "OmniForest", "omniforest", "plugins.omniforest.unit", "OmniForestUnit", "", plugin="omniforest")
     operation(u, "detect", "检测图片中的树冠", dict(files=array(FILE, 1, 1), scoreThreshold=number(0, 1)), ("files",),
               "pluginInvoke", "pluginRouter.invoke", method="execute", media=("image/jpeg", "image/png"), usage="images", fixed=dict(action="detection"))
+    operation(u, "segment", "分割图片中的树冠并返回轮廓多边形", dict(files=array(FILE, 1, 1), scoreThreshold=number(0, 1)), ("files",),
+              "pluginInvoke", "pluginRouter.invoke", method="execute", media=("image/jpeg", "image/png"), usage="images", fixed=dict(action="segment"))
 
     return dict(schemaVersion=1, units=units, operations=operations)
 
@@ -230,7 +244,6 @@ ACTION_DISPOSITIONS = {
     "pluginStatus": "internal plugin readiness report",
     "cancelChatCompletion": "internal generation cancellation",
     "chat": "legacy alias of chatCompletion", "textToText": "legacy alias of chatCompletion",
-    "textToImage": "unsupported: executeTextToImage has no implementation",
 }
 
 # Public Python methods which are not separate service operations. This is an
@@ -251,5 +264,5 @@ METHOD_DISPOSITIONS = {
     "Psychology": {name: "prediction implementation" for name in
                    ("resetModel", "reset", "preprocess", "predictPainting", "deduce", "calc",
                     "drawBox", "convert2xywh", "makeMaterial")},
-    "OmniForest": {"check_resources": "startup resource validation"},
+    "OmniForest": {"check_resources": "startup resource validation", "SUPPORTED_ACTIONS": "runtime property"},
 }

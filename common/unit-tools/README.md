@@ -1,6 +1,6 @@
 # Unit 操作目录与调用契约
 
-此目录维护 Unit 业务操作的唯一目录源码、生成器和覆盖检查。目录包含 14 个内置 Unit、CV Service 端点和 OmniForest 插件的 51 个操作定义。正式范围以 `catalog_source.py` 为准；模型文件存在、内部辅助函数存在或历史 Action 常量存在，均不代表新增业务操作。
+此目录维护 Unit 业务操作的唯一目录源码、生成器和覆盖检查。目录包含 15 个内置 Unit、CV Service 端点和 OmniForest 插件的 53 个操作定义。正式范围以 `catalog_source.py` 为准。GeneratingImage 的 `generating-image.generate.v1` 描述异步文生图，宽高 schema 使用 `multipleOf=16`，seed 最大值为 `4294967295`。OmniForest 包含 `omniforest.detect.v1` 树冠检测和 `omniforest.segment.v1` 树冠分割。
 
 目录用于固定参数、权限和语义，不能据此判断模型已经部署、操作已绑定网关或租户已经获准调用。当前可执行工具仍见 [Harness 工具说明](../../service-harness/TOOLS.md)；全量执行接入遵循 [Unit 工具接入方案](../../service-harness/UNIT-TOOLS.md)。
 
@@ -35,7 +35,9 @@ python -B common/unit-tools/test_catalog.py --python-root C:/platform/apexnova-w
 
 生成器只使用 Python 标准库，以 AST 检查注册和实现，不导入 torch、transformers 或模型模块。两份 JSON 必须同时提交；部署端不手工修改生成文件。修改操作业务含义或 schema 时，应按发布契约新增操作版本，已固定的运行不能被新定义替换。
 
-覆盖检查交叉核对内置 `UNIT_SPECS`、AIGC Action 注册及实际 handler、CV Action、插件 manifest、插件 `SUPPORTED_ACTIONS` 和公开 Unit 方法。新增正式入口必须增加操作定义；生命周期、别名或内部辅助函数必须给出显式分类。`Embedding.encode` 目前只有真实 Unit 方法，没有既有 Service Action；空绑定字段表示仍需网关适配，不能作为可派发入口。`textToImage` 的现有空实现明确排除。
+覆盖检查交叉核对内置 `UNIT_SPECS`、AIGC Action 注册及实际 handler、CV Action、插件 manifest、插件 `SUPPORTED_ACTIONS` 和公开 Unit 方法。新增正式入口必须增加操作定义，生命周期、别名或内部辅助函数必须给出显式分类。`Embedding.encode` 目前只有真实 Unit 方法，没有既有 Service Action，空绑定字段表示仍需网关适配。`textToImage` 绑定 `executeTextToImage` 与 `GeneratingImageUnit.execute`。
+
+插件动作支持常量声明和 `@property` 中的字面量返回值，条件表达式和条件返回按所有分支的并集校验。OmniForest 目录收录检测和分割，实例实际上报的动作继续由 `plugin.omniforest.segment.enabled` 配置决定。无法静态解析的动作表达式会导致校验失败并标明对应单元。
 
 使用 JDK 8 执行构建与回归：
 

@@ -389,8 +389,8 @@ public class AIGCTaskExecutor {
      *
      * @param meta 元任务。
      */
-    public void submitTextToImage(UnitMeta meta) {
-        this.unitQueueExecutor.submit(this.textToImageQueueMap, meta);
+    public boolean submitTextToImage(UnitMeta meta) {
+        return this.unitQueueExecutor.trySubmit(this.textToImageQueueMap, meta);
     }
 
     /**

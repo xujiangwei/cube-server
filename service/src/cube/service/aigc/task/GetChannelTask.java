@@ -13,6 +13,7 @@ import cell.core.talk.dialect.ActionDialect;
 import cube.benchmark.ResponseTime;
 import cube.common.Packet;
 import cube.common.entity.AIGCChannel;
+import cube.auth.AuthToken;
 import cube.common.state.AIGCStateCode;
 import cube.service.ServiceTask;
 import cube.service.aigc.AIGCCellet;
@@ -41,26 +42,51 @@ public class GetChannelTask extends ServiceTask {
 
         String token = getTokenCode(dialect);
 
-        if (null == token || !packet.data.has("code")) {
+        if (null == token) {
+            this.cellet.speak(this.talkContext,
+                    this.makeResponse(dialect, packet, AIGCStateCode.NoToken.code, new JSONObject()));
+            markResponseTime();
+            return;
+        }
+
+        AIGCService service = ((AIGCCellet) this.cellet).getService();
+        AuthToken authToken = service.getToken(token);
+        if (authToken == null || authToken.getExpiry() <= System.currentTimeMillis()) {
+            this.cellet.speak(this.talkContext,
+                    this.makeResponse(dialect, packet, AIGCStateCode.NoToken.code, new JSONObject()));
+            markResponseTime();
+            return;
+        }
+        String code;
+        try {
+            code = packet.data.getString("code");
+            if (code.trim().isEmpty()) {
+                throw new IllegalArgumentException("Empty channel");
+            }
+        } catch (RuntimeException invalid) {
             this.cellet.speak(this.talkContext,
                     this.makeResponse(dialect, packet, AIGCStateCode.InvalidParameter.code, new JSONObject()));
             markResponseTime();
             return;
         }
-
-        String code = packet.data.getString("code");
-
-        AIGCService service = ((AIGCCellet) this.cellet).getService();
         AIGCChannel channel = service.getChannel(code);
-        if (null == channel) {
+        if (channel == null) {
             this.cellet.speak(this.talkContext,
-                    this.makeResponse(dialect, packet, AIGCStateCode.Failure.code, new JSONObject()));
+                    this.makeResponse(dialect, packet, AIGCStateCode.NotFound.code, new JSONObject()));
+            markResponseTime();
+            return;
+        }
+        if (!channel.belongsTo(authToken)) {
+            this.cellet.speak(this.talkContext,
+                    this.makeResponse(dialect, packet, AIGCStateCode.InconsistentToken.code, new JSONObject()));
             markResponseTime();
             return;
         }
 
+        JSONObject data = channel.toInfo();
+        data.remove("authToken");
         this.cellet.speak(this.talkContext,
-                this.makeResponse(dialect, packet, AIGCStateCode.Ok.code, channel.toInfo()));
+                this.makeResponse(dialect, packet, AIGCStateCode.Ok.code, data));
         markResponseTime();
     }
 }

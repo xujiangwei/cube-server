@@ -37,6 +37,48 @@ REST API 文档中的 dispatcher 业务请求示例统一使用 `http://211.157.
 
 异步接口返回 HTTP 200 可能仅表示受理成功。请使用各接口规定的业务状态字段判断是否完成，处理中间隔数秒重查，失败后按接口的错误说明处理。不同模块的 `code`、`state`、`stateCode` 含义以各自文档为准，不共用一套判断规则。
 
+## GeneratingImage 文生图
+
+文生图统一由 `GeneratingImage` 单元处理，使用频道保存异步任务状态。先创建指定单元的频道，再提交提示词。下面示例使用 dispatcher 地址和占位 Token，调用时替换为实际值。
+
+```bash
+BASE='http://211.157.179.37:7010'
+TOKEN='<Cube Token>'
+
+curl -sS -X POST "$BASE/aigc/channel/$TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"participant":"image-client","unit":"GeneratingImage"}'
+```
+
+保存返回的 `code` 作为频道码。提交可以省略图片选项，让 Python 单元使用配置默认值，也可以显式指定四个整数选项。
+
+```bash
+CHANNEL='<channel code>'
+curl -sS -X POST "$BASE/aigc/text2image/$TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "channel":"'"$CHANNEL"'",
+    "content":"一座被晨雾包围的山间木屋，电影感光线",
+    "option":{"width":1024,"height":1024,"numInferenceSteps":8,"seed":4294967295}
+  }'
+```
+
+成功受理返回 HTTP 200，并包含 `code`、`processing`、`lastMetaSn` 和 `imageTask`。`imageTask.status` 依次可能为 `queued`、`running`、`succeeded` 或 `failed`。保存 `imageTask.sn`，每隔数秒查询频道。
+
+```bash
+curl -sS "$BASE/aigc/channel/$TOKEN?cc=$CHANNEL"
+```
+
+`succeeded` 时，只有 `lastRecord.sn` 与提交返回的 SN 相同才是本次结果。图片从 `lastRecord.resultPayload.images[].fileLabel` 读取。文件标签中的 `fileURL` 或 `fileSecureURL` 可直接下载图片，服务端也支持 `/filestorage/file/?token=<Token>&fc=<fileCode>`。`resultPayload.parameters` 保存 Python 返回的完整生效参数，图片项保存实际宽度、高度和 seed。
+
+完整的受理和生成成功 JSON 示例见 [文生图异步任务](output/index.html#api-Natural_Language_Processing-文生图异步任务)。顶层 `code` 是频道码，`imageTask.stateCode=0` 和 `imageTask.status="succeeded"` 表示生成成功。`lastRecord.answerFileLabels` 与兼容字段 `lastRecord.fileLabels` 同步包含生成图片的文件标签。
+
+`failed` 时读取 `imageTask.stateCode`。失败任务仍保留在频道内存中，频道释放后或 Java service 重启后不能继续查询。频道只展示最近一次图像任务，连续任务必须用各自提交返回的 SN 区分结果。调用停止频道会结束 Java 等待并发布失败终态，Python 推理仍遵循自己的执行和超时机制。
+
+HTTP 错误按以下规则处理。400 表示参数或图片选项非法，401 表示 Token 缺失、无效或过期，403 表示 Token 不属于频道，404 表示频道不存在，429 表示频道正忙，503 表示 service 或 GeneratingImage 单元未就绪，504 表示 Java 在受理窗口内未收到 service 应答。错误 JSON 的 `error.code` 保留 AIGC 状态码。宽高必须是 16 的倍数，seed 必须为 `0..4294967295` 的整数，像素总量和模型限制由 Python 单元校验。
+
+部署时需要同步更新 Java 产物 `cube-common-3.0.jar`、`cube-service-3.0.jar` 和 `cube-dispatcher-3.0.jar`，以及 Python 工程的 GeneratingImage 单元、模型运行库、模型文件和配置。Python 配置至少包括 `unit.generating_image=True`、模型路径、原生运行库路径、`width`、`height`、`num_inference_steps`、`max_pixels`、`timeout_seconds` 和可写的 `tmp_path`。Unit 目录必须包含 `generating-image.generate.v1`。Java service 与 Python Harness 可以多单元部署，dispatcher 会按能力和频道归属选择 service。
+
 每个接口在「请求示例」的第一项提供一个完整的示例 URL。HTTP 方法见条目标题。将 URL 中的 `{token}`、`{runId}` 等占位符替换为实际值。路径、查询、请求体和请求头参数分别说明。根据能力选择对应的 JSON 示例，保留该场景所需的字段。GET 查询使用 URL 参数，上传文件使用原始字节。长报告和量表的响应示例保留代表性条目，实际界面应遍历全部返回数据。
 
 ## Harness 方案与接入

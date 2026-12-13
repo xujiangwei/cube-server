@@ -7,6 +7,9 @@
 package cube.dispatcher.aigc.handler;
 
 import cube.common.entity.Device;
+import cube.common.Packet;
+import cube.common.state.AIGCStateCode;
+import cube.dispatcher.aigc.CapabilityUnavailableException;
 import cube.util.CrossDomainHandler;
 import cube.util.HttpHandler;
 import org.eclipse.jetty.http.HttpStatus;
@@ -23,7 +26,7 @@ public abstract class AIGCHandler extends CrossDomainHandler {
     /**
      * 统一入口，兜底处理能力不可用。
      *
-     * <p>把 {@code CapabilityUnavailableException} 转换为 503 响应，
+     * <p>把 {@code CapabilityUnavailableException} 转换为 404 或 503 响应，
      * 避免异常向上冒泡导致连接被直接断开、客户端拿不到结构化错误。</p>
      */
     @Override
@@ -40,16 +43,58 @@ public abstract class AIGCHandler extends CrossDomainHandler {
     /**
      * 输出能力不可用响应。
      *
-     * <p>固定返回 503 与 {@code CAPABILITY_UNAVAILABLE} ，并带出底层异常信息便于定位。</p>
+     * <p>保留 AIGC 状态码，并带出底层异常信息便于定位。</p>
      *
      * @param response 响应对象。
      * @param e        触发不可用的异常。
      */
-    protected void respondCapabilityUnavailable(HttpServletResponse response, RuntimeException e) {
-        this.respond(response, 503, new org.json.JSONObject().put("error", new org.json.JSONObject()
-                .put("state", 503).put("code", cube.common.state.AIGCStateCode.UnitNoReady.code)
+    protected void respondCapabilityUnavailable(HttpServletResponse response, CapabilityUnavailableException e) {
+        int status = e.stateCode == AIGCStateCode.NotFound ? 404 : 503;
+        this.respond(response, status, new org.json.JSONObject().put("error", new org.json.JSONObject()
+                .put("state", status).put("code", e.stateCode.code)
                 .put("reason", "CAPABILITY_UNAVAILABLE").put("message", e.getMessage())));
         this.complete();
+    }
+
+    protected void respondAIGCError(HttpServletResponse response, AIGCStateCode code) {
+        int status;
+        switch (code) {
+            case NoToken: status = 401; break;
+            case InconsistentToken: status = 403; break;
+            case NotFound: status = 404; break;
+            case Busy: case Processing: status = 429; break;
+            case UnitNoReady: case UsageUnavailable: case ModuleNotLoaded: status = 503; break;
+            case Timeout: status = 504; break;
+            case InvalidParameter: case InvalidData: case ContentLengthOverflow: status = 400; break;
+            default: status = 502;
+        }
+        respond(response, status, new org.json.JSONObject().put("error", new org.json.JSONObject()
+                .put("state", status).put("code", code.code).put("message", code.name())));
+    }
+
+    protected void respondAIGCReply(HttpServletResponse response, Packet reply) {
+        if (reply == null) {
+            respondAIGCError(response, AIGCStateCode.Timeout);
+            return;
+        }
+        AIGCStateCode state;
+        org.json.JSONObject data;
+        try {
+            state = AIGCStateCode.parse(Packet.extractCode(reply));
+            data = state == AIGCStateCode.Ok ? Packet.extractDataPayload(reply) : null;
+            if (state == AIGCStateCode.Ok && data == null) {
+                throw new org.json.JSONException("Missing service response data");
+            }
+        } catch (RuntimeException invalid) {
+            respondAIGCError(response, AIGCStateCode.DataStructureError);
+            return;
+        }
+        if (state == AIGCStateCode.Ok) {
+            data.remove("authToken");
+            respondOk(response, data);
+        } else {
+            respondAIGCError(response, state);
+        }
     }
 
     public AIGCHandler() {

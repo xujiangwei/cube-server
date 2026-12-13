@@ -177,6 +177,7 @@
  * 
  * @apiDescription 向指定大模型传送待推理内容或提示词。模型返回应答信息。
  *                 <p>也可使用预先提供的附件数据进行推理和内容生成：附件数据可以是文本原文或者文件，使用文件时先使用上传文件接口将文件上传，再将文件对象填写到 <code>records</code> 参数里。具体用法见下方「请求示例3」。</p>
+ *                 <p>当 <code>unit=GeneratingImage</code> 时，接口转为异步文生图提交，HTTP 200 代表任务已受理。响应包含 <code>lastMetaSn</code> 和 <code>imageTask</code>，继续使用频道查询接口轮询。文生图也可使用独立的 <code>/aigc/text2image/:token</code> 接口。</p>
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/aigc/chat/{token}
@@ -213,13 +214,30 @@
  *         ]
  *      }
  *
+ * @apiParamExample {json} GeneratingImage 异步文生图
+ *     {
+ *         "channel": "mnxRSaLdPuHEVaKA",
+ *         "content": "一座被晨雾包围的山间木屋，电影感光线",
+ *         "unit": "GeneratingImage",
+ *         "option": {
+ *             "width": 1024,
+ *             "height": 1024,
+ *             "numInferenceSteps": 8,
+ *             "seed": 4294967295
+ *         }
+ *     }
+ *
  * @apiParam {String} token 授权令牌。
  *
  * @apiBody {String} channel 频道代码。频道代码用于识别频道，并通过该频道代码查询频道状态和异步处理时的数据。 兼容旧参数名 <code>code</code>。
  *                          <p>请求体同时接受 <code>code</code> 作为该字段的别名。</p>
  * @apiBody {String} content 发送给模型的对话内容。内容长度受限于所选择模型的限制，不同模型可接收的内容长度不同。长度超限时返回错误。
- * @apiBody {String} [unit] 可选参数。指定需要使用的模型名称。支持<code>Baize</code>和<code>Baize2</code> 两个模型，默认值：<code>Baize</code>。
- * @apiBody {Object} [option] 可选参数。指定模型的工作参数。
+ * @apiBody {String} [unit] 可选参数。指定需要使用的模型名称。支持 <code>Baize</code>、<code>Baize2</code> 和异步文生图单元 <code>GeneratingImage</code>，默认值：<code>Baize</code>。
+ * @apiBody {Object} [option] 可选参数。指定模型的工作参数；<code>GeneratingImage</code> 只接受 width、height、numInferenceSteps 和 seed。
+ * @apiBody {Number} [option.width] 文生图宽度，正整数且必须为 16 的倍数。
+ * @apiBody {Number} [option.height] 文生图高度，正整数且必须为 16 的倍数。
+ * @apiBody {Number} [option.numInferenceSteps] 文生图推理步数，正整数。
+ * @apiBody {Number} [option.seed] 文生图随机种子，整数范围为 0 到 4294967295。
  * @apiBody {Number} [option.temperature] 控制生成内容的随机性，默认 0.3。需要较稳定的问答时使用较低值，创作和改写时可适当提高；支持范围以所选模型为准。
  * @apiBody {Number} [option.topP] 控制输出多样性，默认 0.85。通常保留默认值；调参时建议先调整 temperature，再按生成效果调整。
  * @apiBody {Number} [option.topK] 控制候选内容的范围，默认 5；需要更丰富表达时可适当增加，具体支持情况以所选模型为准。
@@ -237,6 +255,12 @@
  * @apiUse GenerativeRecordAsAttachment
  *
  * @apiSuccess {Number} sn 本次对话的序列号。
+ * @apiSuccess {Number} lastMetaSn 异步文生图最近一次任务序号。
+ * @apiSuccess {Object} [imageTask] unit=GeneratingImage 时的任务状态；状态为 queued、running、succeeded 或 failed。
+ * @apiSuccess {Number} imageTask.sn 文生图任务序号。
+ * @apiSuccess {String} imageTask.unit 文生图单元名。
+ * @apiSuccess {String} imageTask.status 文生图任务状态。
+ * @apiSuccess {Number} imageTask.stateCode AIGC 状态码。
  * @apiSuccess {String} participant 回复对话的模型名。
  * @apiSuccess {String} content 回复的对话内容。
  * @apiSuccess {String} thought 模型的思维内容。

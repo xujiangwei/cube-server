@@ -15,151 +15,194 @@ import cube.common.entity.*;
 import cube.common.state.AIGCStateCode;
 import cube.service.aigc.AIGCService;
 import cube.service.aigc.listener.TextToImageListener;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.ExecutorService;
 
-/**
- * 文生图单元任务。
- *
- * <p>把提示词交给绘图单元，产物登记为文件标签后回写。</p>
- */
+/** 单元独立队列中的文生图任务，所有执行出口均发布可查询终态。 */
 public class TextToImageUnitMeta extends UnitMeta {
 
-    /**
-     * 任务序列号。
-     */
-    protected long sn;
+    public static final long TIMEOUT_MILLIS = 240000L;
 
-    /**
-     * 所属对话通道。
-     */
-    protected AIGCChannel channel;
+    private final long sn = Utils.generateSerialNumber();
+    private final AIGCChannel channel;
+    private final TextToImageInput input;
+    private final TextToImageListener listener;
+    private final long queryTime = System.currentTimeMillis();
+    private final AtomicBoolean completed = new AtomicBoolean();
 
-    /**
-     * 绘图提示词。
-     */
-    protected String text;
-
-    /**
-     * 生成的图片文件标签。
-     */
-    protected FileLabel fileLabel;
-
-    /**
-     * 结果监听器。
-     */
-    protected TextToImageListener listener;
-
-    /**
-     * 待写入的对话历史。
-     */
-    protected AIGCChatHistory history;
-
-    public TextToImageUnitMeta(AIGCService service, AIGCUnit unit, AIGCChannel channel, String text, TextToImageListener listener) {
-        super(service, unit);
-        this.sn = Utils.generateSerialNumber();
-        this.channel = channel;
-        this.text = text;
-        this.listener = listener;
-
-        this.history = new AIGCChatHistory(this.sn, channel.getCode(), unit.getCapability().getName(),
-                channel.getDomain().getName());
-        this.history.queryContactId = channel.getAuthToken().getContactId();
-        this.history.queryTime = System.currentTimeMillis();
-        this.history.queryContent = text;
+    public TextToImageUnitMeta(AIGCService service, AIGCUnit unit, AIGCChannel channel,
+                               String text, TextToImageListener listener) {
+        this(service, unit, channel, new TextToImageInput(new JSONObject()
+                .put("unit", unit.getCapability().getName()).put("content", text)), listener);
     }
 
-    /**
-     * 执行文生图。
-     *
-     * <p>先登记通道的最近任务序列号，再调用绘图单元并在完成后回调监听器。</p>
-     */
+    public TextToImageUnitMeta(AIGCService service, AIGCUnit unit, AIGCChannel channel,
+                               TextToImageInput input, TextToImageListener listener) {
+        super(service, unit);
+        this.channel = channel;
+        this.input = input;
+        this.listener = listener;
+    }
+
+    public long getSn() {
+        return this.sn;
+    }
+
+    @Override
+    public void onRejected() {
+        this.complete(AIGCStateCode.UnitNoReady, null, null);
+    }
+
     @Override
     public void process() {
+        if (!this.channel.startImageTask(this.sn)) {
+            this.complete(AIGCStateCode.Interrupted, null, null);
+            return;
+        }
+        AIGCStateCode state = AIGCStateCode.UnitError;
+        JSONObject payload = null;
+        GeneratingRecord record = null;
         try {
-            this.channel.setLastUnitMetaSn(this.sn);
-
-            this.service.getExecutor().execute(new Runnable() {
-                @Override
-                public void run() {
-                    listener.onProcessing(channel);
+            if (this.listener != null) {
+                try {
+                    this.listener.onProcessing(this.channel);
+                } catch (RuntimeException error) {
+                    Logger.w(getClass(), "TextToImage processing callback failed", error);
                 }
-            });
-
-            JSONObject data = new JSONObject();
-            data.put("text", this.text);
-
-            Packet request = new Packet(AIGCAction.TextToImage.name, data);
-            // 使用较长的超时时间，以便等待上传数据
-            meterBegin();
-            ActionDialect dialect = this.service.getCellet().transmit(this.unit.getContext(), request.toDialect(),
-                    180 * 1000, this.sn);
-            if (null == dialect) {
-                Logger.w(AIGCService.class, "TextToImage unit error");
-                this.channel.setProcessing(false);
-                // 回调错误
-                this.listener.onFailed(this.channel, AIGCStateCode.UnitError);
+            }
+            try {
+                meterBegin();
+            } catch (IllegalStateException unavailable) {
+                state = AIGCStateCode.UsageUnavailable;
                 return;
             }
-
-            // 是否被中断
+            Packet request = new Packet(this.sn, AIGCAction.TextToImage.name, this.input.toUnitJson());
+            ActionDialect dialect = this.service.getCellet().transmit(this.unit.getContext(),
+                    request.toDialect(), TIMEOUT_MILLIS, this.sn, this.channel);
+            if (dialect == null) {
+                state = Thread.currentThread().isInterrupted() ? AIGCStateCode.Interrupted : AIGCStateCode.Timeout;
+                return;
+            }
             if (this.service.getCellet().isInterruption(dialect)) {
-                Logger.d(AIGCService.class, "Channel interrupted: " + this.channel.getCode());
-                this.channel.setProcessing(false);
-                // 回调错误
-                this.listener.onFailed(this.channel, AIGCStateCode.Interrupted);
+                state = AIGCStateCode.Interrupted;
                 return;
             }
-
+            state = AIGCStateCode.DataStructureError;
             Packet response = new Packet(dialect);
-            JSONObject payload = Packet.extractDataPayload(response);
-            meterFinish(payload, "succeeded");
-            if (payload.has("fileLabel")) {
-                this.fileLabel = new FileLabel(payload.getJSONObject("fileLabel"));
-                this.fileLabel.resetURLsToken(this.channel.getAuthToken().getCode());
-
-                // 记录
-                GeneratingRecord record = this.channel.appendRecord(this.sn, this.unit.getCapability().getName(),
-                        this.text, this.fileLabel);
-                this.listener.onCompleted(record);
-
-                // 填写历史
-                this.history.answerContactId = this.unit.getContact().getId();
-                this.history.answerTime = System.currentTimeMillis();
-                this.history.answerContent = this.fileLabel.toCompactJSON().toString();
-
-                this.history.answerFileLabels = new ArrayList<>();
-                this.history.answerFileLabels.add(this.fileLabel);
-
-                this.service.getExecutor().execute(new Runnable() {
-                    @Override
-                    public void run() {
-                        // 计算用量
-                        long contactId = channel.getAuthToken().getContactId();
-                        List<String> tokens = calcTokens(text);
-                        int promptTokens = tokens.size();
-                        int completionTokens = (int) Math.floor(fileLabel.getFileSize() / 1024.0);
-                        service.getStorage().updateUsage(contactId, history.unit,
-                                completionTokens, promptTokens);
-
-                        // 保存历史记录
-                        service.getStorage().writeHistory(history);
-                    }
-                });
-            } else {
-                this.listener.onFailed(this.channel, AIGCStateCode.UnitError);
+            if (!request.sn.equals(response.sn) || !request.name.equals(response.name)) {
+                state = AIGCStateCode.DataStructureError;
+                return;
             }
-
-            // 重置状态
-            this.channel.setProcessing(false);
-
-        } catch (IllegalStateException unavailable) {
-            this.channel.setProcessing(false);
-            this.listener.onFailed(this.channel, AIGCStateCode.UsageUnavailable);
+            state = AIGCStateCode.parse(Packet.extractCode(response));
+            payload = response.data.optJSONObject("data");
+            if (state != AIGCStateCode.Ok) {
+                return;
+            }
+            state = AIGCStateCode.DataStructureError;
+            record = this.parseResult(payload);
+            state = AIGCStateCode.Ok;
+        } catch (RuntimeException error) {
+            if (state == AIGCStateCode.Ok) {
+                state = AIGCStateCode.DataStructureError;
+            }
+            Logger.w(getClass(), "TextToImage execution failed", error);
         } finally {
-            meterUnknown();
+            this.complete(state, state == AIGCStateCode.Ok ? record : null, payload);
+        }
+    }
+
+    private GeneratingRecord parseResult(JSONObject payload) {
+        if (payload == null) {
+            throw new IllegalArgumentException("Missing image payload");
+        }
+        String unitName = this.unit.getCapability().getName();
+        JSONObject result = new JSONObject(payload.getJSONObject("resultPayload").toString());
+        JSONArray images = result.getJSONArray("images");
+        if (images.length() == 0) {
+            throw new IllegalArgumentException("Missing generated images");
+        }
+        result.getJSONObject("parameters");
+        GeneratingRecord record = new GeneratingRecord(this.sn, unitName, this.input.content,
+                payload.getString("response"), payload.optString("thought", ""), result,
+                System.currentTimeMillis(), null);
+        for (int i = 0; i < images.length(); i++) {
+            JSONObject image = images.getJSONObject(i);
+            imageInteger(image, "width", 1, Integer.MAX_VALUE);
+            imageInteger(image, "height", 1, Integer.MAX_VALUE);
+            imageInteger(image, "seed", 0, 4294967295L);
+            FileLabel file = this.parseFile(image.getJSONObject("fileLabel"));
+            image.put("fileLabel", file.toJSON());
+            record.addAnswerFileLabel(file);
+        }
+        return record;
+    }
+
+    private static long imageInteger(JSONObject image, String key, long minimum, long maximum) {
+        Object value = image.get(key);
+        if (!(value instanceof Integer || value instanceof Long)) {
+            throw new IllegalArgumentException("Invalid generated image " + key);
+        }
+        long integer = ((Number) value).longValue();
+        if (integer < minimum || integer > maximum) {
+            throw new IllegalArgumentException("Invalid generated image " + key);
+        }
+        return integer;
+    }
+
+    private FileLabel parseFile(JSONObject json) {
+        FileLabel file = new FileLabel(json);
+        if (file.getFileCode().trim().isEmpty()) {
+            throw new IllegalArgumentException("Empty generated file code");
+        }
+        file.resetURLsToken(this.channel.getAuthToken().getCode());
+        return file;
+    }
+
+    private void complete(AIGCStateCode state, GeneratingRecord record, JSONObject payload) {
+        if (!this.completed.compareAndSet(false, true)) {
+            return;
+        }
+        if (!this.channel.finishImageTask(this.sn, state, record)) {
+            state = AIGCStateCode.Interrupted;
+            record = null;
+        }
+        try {
+            meterFinish(payload, state == AIGCStateCode.Ok ? "succeeded" : "failed");
+        } catch (RuntimeException error) {
+            Logger.w(getClass(), "TextToImage accounting failed", error);
+        }
+        if (record != null) {
+            try {
+                AIGCChatHistory history = new AIGCChatHistory(this.sn, this.channel.getCode(), record.unit,
+                        this.channel.getDomain().getName());
+                history.queryContactId = this.channel.getAuthToken().getContactId();
+                history.queryTime = this.queryTime;
+                history.queryContent = this.input.content;
+                history.answerContactId = this.unit.getContact().getId();
+                history.answerTime = record.timestamp;
+                history.answerContent = record.answer == null ? record.outputAnswerFileLabelArray().toString() : record.answer;
+                history.answerFileLabels = record.answerFileLabels;
+                ExecutorService executor = this.service.getExecutor();
+                if (executor != null) {
+                    executor.execute(() -> this.service.getStorage().writeHistory(history));
+                }
+            } catch (RuntimeException error) {
+                Logger.w(getClass(), "TextToImage history dispatch failed", error);
+            }
+        }
+        if (this.listener != null) {
+            try {
+                if (state == AIGCStateCode.Ok) {
+                    this.listener.onCompleted(record);
+                } else {
+                    this.listener.onFailed(this.channel, state);
+                }
+            } catch (RuntimeException error) {
+                Logger.w(getClass(), "TextToImage completion callback failed", error);
+            }
         }
     }
 }

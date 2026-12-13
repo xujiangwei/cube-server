@@ -25,6 +25,10 @@ import java.util.List;
  * 任务对象由执行器创建、调度并回收。</p>
  */
 public abstract class UnitMeta {
+    /** 排空线程无法启动时回告任务。 */
+    public void onRejected() {
+    }
+
     public UsageContext usageContext = UsageContext.system("AIGC");
     protected String meterId;
     private boolean meterFinished;

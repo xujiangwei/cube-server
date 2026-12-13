@@ -1,0 +1,286 @@
+package cube.dispatcher.test;
+
+import cell.api.Nucleus;
+import cell.core.talk.dialect.ActionDialect;
+import cube.auth.AuthToken;
+import cube.common.Language;
+import cube.common.Packet;
+import cube.common.action.AIGCAction;
+import cube.common.entity.AIGCChannel;
+import cube.common.entity.Contact;
+import cube.common.entity.FileLabel;
+import cube.common.entity.GeneratingRecord;
+import cube.common.state.AIGCStateCode;
+import cube.dispatcher.Performer;
+import cube.dispatcher.aigc.CapabilityUnavailableException;
+import cube.dispatcher.aigc.Manager;
+import cube.dispatcher.aigc.handler.Channel;
+import cube.dispatcher.aigc.handler.Chat;
+import cube.dispatcher.aigc.handler.TextToImage;
+import cube.util.HttpServer;
+import cube.util.FileType;
+import org.eclipse.jetty.server.Handler;
+import org.eclipse.jetty.server.Server;
+import org.eclipse.jetty.server.ServerConnector;
+import org.eclipse.jetty.server.handler.ContextHandlerCollection;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** 经真实 HTTP handler 验证文生图受理、错误映射及能力归属路由。 */
+public final class TextToImageHttpTest {
+    private static final String TOKEN = "0123456789abcdef0123456789abcdef";
+    private static int assertions;
+
+    public static void main(String[] args) throws Exception {
+        testRouting();
+        testHttp();
+        System.out.println("TextToImageHttpTest: " + assertions + " assertions passed");
+    }
+
+    private static void testRouting() throws Exception {
+        try (CapabilityRoutingTest.Fixture f = new CapabilityRoutingTest.Fixture()) {
+            CapabilityRoutingTest.Node text = f.add("text", CapabilityRoutingTest.unit("Baize", "Conversational", true, true));
+            CapabilityRoutingTest.Node image = f.add("image", CapabilityRoutingTest.unit("GeneratingImage", "TextToImage", false, false));
+            CapabilityRoutingTest.until(() -> f.performer.getCapabilityRouter().candidates().size() == 2);
+            ActionDialect create = CapabilityRoutingTest.action(AIGCAction.RequestChannel,
+                    new JSONObject().put("unit", "GeneratingImage").put("participant", "user"));
+            JSONObject channel = Packet.extractDataPayload(new Packet(f.performer.syncTransmit("AIGC", create)));
+            check(image.business.get() == 1 && text.business.get() == 0, "channel creation selects image service");
+            String code = channel.getString("code");
+            ActionDialect submit = CapabilityRoutingTest.action(AIGCAction.TextToImage,
+                    new JSONObject().put("channel", code).put("content", "prompt"));
+            check(f.select(submit) == image.director, "default GeneratingImage routed to owning service");
+            f.performer.syncTransmit("AIGC", submit);
+            check(image.business.get() == 2 && text.business.get() == 0, "textToImage uses owner on send");
+            f.add("image-other", CapabilityRoutingTest.unit("GeneratingImage", "TextToImage", false, false));
+            CapabilityRoutingTest.until(() -> f.performer.getCapabilityRouter().candidates().size() == 3);
+            check(f.select(submit) == image.director, "new image node cannot move existing channel");
+            check(f.select(CapabilityRoutingTest.action(AIGCAction.GetChannelInfo, new JSONObject().put("code", code)))
+                    == image.director, "poll pinned to original service");
+            try {
+                f.select(CapabilityRoutingTest.action(AIGCAction.TextToImage,
+                        new JSONObject().put("channel", "unknown").put("content", "p")));
+                throw new AssertionError("missing owner routed");
+            } catch (CapabilityUnavailableException expected) {
+                check(expected.stateCode == AIGCStateCode.NotFound, "unknown image channel preserves NotFound");
+            }
+            f.performer.getCapabilityRouter().disconnected(image.speaker);
+            try {
+                f.select(submit);
+                throw new AssertionError("disconnected owner routed");
+            } catch (CapabilityUnavailableException expected) {
+                check(expected.stateCode == AIGCStateCode.UnitNoReady, "lost owner returns unavailable");
+            }
+        }
+    }
+
+    private static void testHttp() throws Exception {
+        AtomicReference<Packet> last = new AtomicReference<>();
+        Performer performer = new Performer(new Nucleus()) {
+            final HttpServer http = new HttpServer();
+            @Override public HttpServer getHttpServer() { return http; }
+            @Override public ActionDialect syncTransmit(String cellet, ActionDialect request) {
+                if (AIGCAction.CheckToken.name.equals(request.getName())) {
+                    long now = System.currentTimeMillis();
+                    JSONObject data = new JSONObject().put("token", new AuthToken(TOKEN, "test", "app", 42L,
+                            now, now + 3600000, false).toJSON()).put("contact", new Contact(42L, "test", "Tester").toJSON());
+                    return reply(new Packet(request), AIGCStateCode.Ok, data);
+                }
+                if (AIGCAction.GetChannelInfo.name.equals(request.getName())) return simulate(new Packet(request));
+                if (AIGCAction.RequestChannel.name.equals(request.getName())) {
+                    Packet packet = new Packet(request);
+                    last.set(packet);
+                    String participant = packet.data.getString("participant");
+                    if (participant.equals("NoResponse")) return null;
+                    return reply(packet, AIGCStateCode.valueOf(participant), new JSONObject().put("code", "created")
+                            .put("creationTime", 1).put("participant", participant).put("language", "cn"));
+                }
+                return super.syncTransmit(cellet, request);
+            }
+            @Override public ActionDialect syncTransmit(String cellet, ActionDialect request, long timeout) {
+                if (!AIGCAction.TextToImage.name.equals(request.getName())) return super.syncTransmit(cellet, request, timeout);
+                check(timeout == 30000L, "submission waits only for admission");
+                return simulate(new Packet(request));
+            }
+            private ActionDialect simulate(Packet packet) {
+                last.set(packet);
+                String channel = packet.data.optString("channel", packet.data.optString("code"));
+                if (channel.equals("NoResponse")) return null;
+                if (channel.equals("NoOwner")) throw new CapabilityUnavailableException(AIGCStateCode.NotFound, "Channel missing");
+                if (channel.equals("Unavailable")) throw new CapabilityUnavailableException("Unit not ready");
+                if (channel.equals("InvalidReply")) return new Packet(packet.sn, packet.name, new JSONObject().put("code", 0)).toDialect();
+                AIGCStateCode state = AIGCStateCode.valueOf(channel);
+                if (AIGCAction.GetChannelInfo.name.equals(packet.name) && state == AIGCStateCode.Ok) {
+                    return reply(packet, state, completedChannel());
+                }
+                JSONObject data = new JSONObject().put("code", "image-channel").put("creationTime", 1).put("participant", "user")
+                        .put("processing", true).put("lastMetaSn", 123L).put("authToken", new JSONObject())
+                        .put("imageTask", new JSONObject().put("sn", 123L).put("unit", "GeneratingImage")
+                                .put("status", "queued").put("stateCode", AIGCStateCode.Processing.code));
+                return reply(packet, state, data);
+            }
+        };
+        Manager manager = Manager.getInstance();
+        Server server = new Server();
+        ServerConnector connector = new ServerConnector(server);
+        connector.setHost("127.0.0.1"); connector.setPort(0); server.addConnector(connector);
+        ContextHandlerCollection handlers = new ContextHandlerCollection();
+        handlers.setHandlers(new Handler[]{new TextToImage(), new Chat(), new Channel()});
+        server.setHandler(handlers);
+        try {
+            manager.start(performer);
+            server.start();
+            String root = "http://127.0.0.1:" + connector.getLocalPort();
+            String dedicated = root + "/aigc/text2image/" + TOKEN;
+            String chat = root + "/aigc/chat/" + TOKEN;
+            JSONObject body = new JSONObject().put("channel", "Ok").put("content", "prompt");
+            JSONObject accepted = request(dedicated, body.toString(), 200);
+            check(accepted.getBoolean("processing") && accepted.getLong("lastMetaSn") == 123
+                    && accepted.getJSONObject("imageTask").getLong("sn") == 123 && !accepted.has("authToken"), "accepted business JSON");
+            check(last.get().data.getString("unit").equals("GeneratingImage")
+                    && last.get().data.getJSONObject("option").length() == 0, "default unit and omitted options reach service");
+            body.put("unit", "GeneratingImage").put("option", new JSONObject().put("width", 1024)
+                    .put("height", 768).put("numInferenceSteps", 8).put("seed", 4294967295L));
+            request(chat, body.toString(), 200);
+            check(last.get().name.equals(AIGCAction.TextToImage.name)
+                    && last.get().data.getJSONObject("option").getLong("seed") == 4294967295L,
+                    "chat preserves image options before GeneratingOption conversion");
+            JSONObject alias = new JSONObject(body.toString());
+            alias.remove("channel"); alias.put("code", "Ok");
+            request(chat, alias.toString(), 200);
+            check(last.get().data.getString("channel").equals("Ok"), "chat code alias preserved");
+            error(root + "/aigc/text2image/", body.toString(), 401, AIGCStateCode.NoToken);
+            for (String invalid : new String[]{"", "{", "{}", "{\"channel\":\"Ok\",\"content\":\"p\",\"option\":null}",
+                    "{\"channel\":\"Ok\",\"content\":\"p\",\"unit\":\"Baize\"}",
+                    "{\"channel\":\"Ok\",\"content\":\"p\",\"option\":{\"seed\":4294967296}}",
+                    "{\"channel\":\"Ok\",\"content\":\"p\",\"option\":{\"width\":1024.0}}"}) {
+                error(dedicated, invalid, 400, AIGCStateCode.InvalidParameter);
+            }
+            body.put("option", new JSONObject().put("seed", "42"));
+            error(chat, body.toString(), 400, AIGCStateCode.InvalidParameter);
+            body.remove("option");
+            AIGCStateCode[] codes = {AIGCStateCode.InvalidParameter, AIGCStateCode.NoToken, AIGCStateCode.InconsistentToken,
+                    AIGCStateCode.NotFound, AIGCStateCode.Busy, AIGCStateCode.Processing, AIGCStateCode.UnitNoReady,
+                    AIGCStateCode.Timeout, AIGCStateCode.DataStructureError};
+            int[] statuses = {400, 401, 403, 404, 429, 429, 503, 504, 502};
+            for (int i = 0; i < codes.length; ++i) {
+                body.put("channel", codes[i].name());
+                error(dedicated, body.toString(), statuses[i], codes[i]);
+                error(chat, body.toString(), statuses[i], codes[i]);
+            }
+            for (String endpoint : new String[]{dedicated, chat}) {
+                error(endpoint, body.put("channel", "NoResponse").toString(), 504, AIGCStateCode.Timeout);
+                error(endpoint, body.put("channel", "InvalidReply").toString(), 502, AIGCStateCode.DataStructureError);
+                error(endpoint, body.put("channel", "NoOwner").toString(), 404, AIGCStateCode.NotFound);
+                error(endpoint, body.put("channel", "Unavailable").toString(), 503, AIGCStateCode.UnitNoReady);
+            }
+            String query = root + "/aigc/channel/" + TOKEN;
+            JSONObject completed = request(query + "?cc=Ok", null, 200);
+            JSONObject record = completed.getJSONObject("lastRecord");
+            check(!completed.getBoolean("processing") && completed.getString("code").equals("image-channel")
+                    && completed.getJSONObject("imageTask").getString("status").equals("succeeded")
+                    && completed.getJSONObject("imageTask").getInt("stateCode") == 0,
+                    "completed HTTP response retains terminal state and channel code");
+            check(record.getLong("sn") == completed.getLong("lastMetaSn")
+                    && record.getLong("sn") == completed.getJSONObject("imageTask").getLong("sn")
+                    && record.getString("query").equals("prompt") && !completed.has("authToken"),
+                    "completed HTTP response retains full record and task correlation");
+            JSONObject result = record.getJSONObject("resultPayload");
+            JSONObject image = result.getJSONArray("images").getJSONObject(0);
+            check(image.getLong("seed") == 4294967295L && image.getInt("width") == 1024
+                    && image.getInt("height") == 768 && result.getJSONObject("parameters").getInt("numInferenceSteps") == 8,
+                    "completed HTTP response retains actual image parameters");
+            String fileURL = image.getJSONObject("fileLabel").getString("fileURL");
+            check(fileURL.equals("http://files/file/?token=" + TOKEN + "&fc=image&type=png")
+                    && record.getJSONArray("answerFileLabels").getJSONObject(0).getString("fileURL").equals(fileURL)
+                    && record.getJSONArray("fileLabels").getJSONObject(0).getString("fileURL").equals(fileURL),
+                    "completed HTTP response retains usable nested and attachment file URLs");
+            error(query, null, 400, AIGCStateCode.InvalidParameter);
+            error(query + "?cc=InconsistentToken", null, 403, AIGCStateCode.InconsistentToken);
+            error(query + "?cc=NotFound", null, 404, AIGCStateCode.NotFound);
+            JSONObject createBody = new JSONObject().put("participant", "Ok").put("unit", " GeneratingImage ");
+            Thread.sleep(60);
+            JSONObject created = request(query, createBody.toString(), 200);
+            check(created.getString("code").equals("created") && last.get().data.getString("unit").equals("GeneratingImage"),
+                    "image channel creation preserves service reply and normalizes unit");
+            String[] creationStates = {"UnitNoReady", "Busy", "NoResponse"};
+            int[] creationStatuses = {503, 429, 504};
+            AIGCStateCode[] creationCodes = {AIGCStateCode.UnitNoReady, AIGCStateCode.Busy, AIGCStateCode.Timeout};
+            for (int i = 0; i < creationStates.length; ++i) {
+                Thread.sleep(60);
+                error(query, createBody.put("participant", creationStates[i]).toString(), creationStatuses[i], creationCodes[i]);
+            }
+            Thread.sleep(60);
+            error(query, createBody.put("participant", " ").toString(), 400, AIGCStateCode.InvalidParameter);
+        } finally {
+            server.stop();
+            manager.stop();
+        }
+    }
+
+    private static JSONObject completedChannel() {
+        AIGCChannel channel = new AIGCChannel(new AuthToken(TOKEN, "test", "app", 42L,
+                0, Long.MAX_VALUE, false), "user", "image-channel", Language.Chinese);
+        FileLabel file = new FileLabel("test", "image", 100L, "image.png", 128, 1, 1, Long.MAX_VALUE);
+        file.setFileType(FileType.PNG);
+        file.setFileURLs("http://files/file/?token=worker&fc=image&type=png", null);
+        file.resetURLsToken(TOKEN);
+        JSONObject image = new JSONObject().put("width", 1024).put("height", 768).put("seed", 4294967295L)
+                .put("fileLabel", file.toJSON());
+        JSONObject result = new JSONObject().put("model", "TextToImage").put("images", new JSONArray().put(image))
+                .put("parameters", new JSONObject().put("numInferenceSteps", 8).put("guidanceScale", 1.0)
+                        .put("maxSequenceLength", 512));
+        GeneratingRecord record = new GeneratingRecord(1884444000000000001L, "GeneratingImage", "prompt",
+                "已生成图片。", "", result, System.currentTimeMillis(), null);
+        record.addAnswerFileLabel(file);
+        channel.beginImageTask(record.sn, record.unit);
+        channel.startImageTask(record.sn);
+        channel.finishImageTask(record.sn, AIGCStateCode.Ok, record);
+        return channel.toInfo();
+    }
+
+    private static ActionDialect reply(Packet packet, AIGCStateCode state, JSONObject data) {
+        return new Packet(packet.sn, packet.name, new JSONObject().put("code", state.code).put("data", data)).toDialect();
+    }
+
+    private static void check(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+        assertions++;
+    }
+
+    private static void error(String url, String body, int status, AIGCStateCode code) throws Exception {
+        JSONObject error = request(url, body, status).getJSONObject("error");
+        check(error.getInt("state") == status && error.getInt("code") == code.code, "HTTP preserves AIGC error " + code);
+    }
+
+    private static JSONObject request(String url, String body, int status) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setConnectTimeout(3000); connection.setReadTimeout(3000);
+        if (body != null) {
+            connection.setRequestMethod("POST"); connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/json");
+            try (OutputStream output = connection.getOutputStream()) { output.write(body.getBytes(StandardCharsets.UTF_8)); }
+        }
+        try {
+            int actual = connection.getResponseCode();
+            check(actual == status, "Expected HTTP " + status + " for " + url + ", got " + actual);
+            try (InputStream input = actual >= 400 ? connection.getErrorStream() : connection.getInputStream();
+                 ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                return new JSONObject(new String(output.toByteArray(), StandardCharsets.UTF_8));
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+}

@@ -13,6 +13,7 @@ import cell.core.talk.dialect.ActionDialect;
 import cube.benchmark.ResponseTime;
 import cube.common.Packet;
 import cube.common.entity.AIGCChannel;
+import cube.auth.AuthToken;
 import cube.common.state.AIGCStateCode;
 import cube.service.ServiceTask;
 import cube.service.aigc.AIGCCellet;
@@ -51,14 +52,28 @@ public class StopChannelTask extends ServiceTask {
         String code = packet.data.getString("code");
 
         AIGCService service = ((AIGCCellet) this.cellet).getService();
-        AIGCChannel channel = service.stopProcessing(code);
+        AIGCChannel channel = service.getChannel(code);
         if (null == channel) {
             this.cellet.speak(this.talkContext,
-                    this.makeResponse(dialect, packet, AIGCStateCode.Failure.code, new JSONObject()));
+                    this.makeResponse(dialect, packet, AIGCStateCode.NotFound.code, new JSONObject()));
+            markResponseTime();
+            return;
+        }
+        AuthToken authToken = service.getToken(token);
+        if (authToken == null || authToken.getExpiry() <= System.currentTimeMillis()) {
+            this.cellet.speak(this.talkContext,
+                    this.makeResponse(dialect, packet, AIGCStateCode.NoToken.code, new JSONObject()));
+            markResponseTime();
+            return;
+        }
+        if (!channel.belongsTo(authToken)) {
+            this.cellet.speak(this.talkContext,
+                    this.makeResponse(dialect, packet, AIGCStateCode.InconsistentToken.code, new JSONObject()));
             markResponseTime();
             return;
         }
 
+        service.stopProcessing(code);
         this.cellet.speak(this.talkContext,
                 this.makeResponse(dialect, packet, AIGCStateCode.Ok.code, channel.toJSON()));
         markResponseTime();

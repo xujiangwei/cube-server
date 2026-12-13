@@ -24,7 +24,7 @@ FORBIDDEN = frozenset(("local", "remote", "transport", "gatewayId", "instanceRef
                        "workerId", "jvm", "kernel", "cellAddress", "hostPath", "adapterId"))
 SCHEMA_KEYS = frozenset(("$schema", "description", "oneOf", "type", "properties", "required",
     "additionalProperties", "enum", "minLength", "maxLength", "pattern", "minimum", "maximum",
-    "items", "maxItems", "minItems"))
+    "items", "maxItems", "minItems", "multipleOf"))
 
 
 def canonical(value):
@@ -62,6 +62,12 @@ def public_descriptor(operation):
 def validate_schema(schema):
     if not isinstance(schema, dict) or schema.keys() - SCHEMA_KEYS:
         raise ValueError("unsupported schema keywords")
+    if "multipleOf" in schema:
+        multiple = schema["multipleOf"]
+        if (schema.get("type") not in ("integer", "number")
+                or isinstance(multiple, bool) or not isinstance(multiple, (int, float))
+                or not Decimal(str(multiple)).is_finite() or multiple <= 0):
+            raise ValueError("multipleOf must be a positive finite number on a numeric schema")
     if "oneOf" in schema:
         for child in schema["oneOf"]:
             validate_schema(child)
@@ -159,6 +165,34 @@ def constants(path, class_name):
     return result
 
 
+def plugin_actions(cls):
+    """Collect declared actions across configuration branches without running the unit."""
+    def names(value):
+        if isinstance(value, ast.IfExp):
+            return names(value.body) | names(value.orelse)
+        try:
+            actions = ast.literal_eval(value)
+        except (ValueError, TypeError) as error:
+            raise ValueError("unresolved plugin SUPPORTED_ACTIONS: " + cls.name) from error
+        if (not isinstance(actions, (tuple, list, set))
+                or any(not isinstance(action, str) or not action for action in actions)):
+            raise ValueError("invalid plugin SUPPORTED_ACTIONS: " + cls.name)
+        return set(actions)
+
+    supported = set()
+    for node in cls.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(isinstance(target, ast.Name) and target.id == "SUPPORTED_ACTIONS" for target in targets):
+                supported.update(names(node.value))
+        elif (isinstance(node, ast.FunctionDef) and node.name == "SUPPORTED_ACTIONS"
+              and any(isinstance(decorator, ast.Name) and decorator.id == "property" for decorator in node.decorator_list)):
+            for statement in ast.walk(node):
+                if isinstance(statement, ast.Return):
+                    supported.update(names(statement.value))
+    return supported
+
+
 def check_coverage(catalog, python_root):
     """AST inspection keeps this check usable on build hosts without ML imports."""
     root = Path(python_root).resolve(strict=True)
@@ -189,14 +223,12 @@ def check_coverage(catalog, python_root):
         if bound - methods - {None}:
             raise ValueError("missing Unit method: " + unit["name"] + " " + str(bound - methods - {None}))
         if "plugin" in unit:
-            supported = set()
-            for node in cls.body:
-                if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "SUPPORTED_ACTIONS" for t in node.targets):
-                    supported.update(ast.literal_eval(node.value))
+            supported = plugin_actions(cls)
             mapped_actions = {row["binding"].get("fixed", {}).get("action") for row in catalog["operations"]
                               if row["unitKey"] == unit["key"]}
             if supported != mapped_actions:
-                raise ValueError("plugin Action coverage mismatch: " + unit["name"])
+                raise ValueError("plugin Action coverage mismatch: {} (unmapped={}, unsupported={})".format(
+                    unit["name"], sorted(supported - mapped_actions), sorted(mapped_actions - supported, key=str)))
         if unit["service"] != "CV":
             explained = set(METHOD_DISPOSITIONS["*"]) | set(METHOD_DISPOSITIONS.get(unit["name"], {}))
             unexplained = {name for name in methods if not name.startswith("_")} - bound - explained

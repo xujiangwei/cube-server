@@ -30,9 +30,14 @@ public class ModelConfig implements JSONable {
     public static int BAIZE_2_CONTEXT_LIMIT = 256 * 1024;
 
     /**
+     * 文生图单元名。
+     */
+    public final static String GENERATING_IMAGE_UNIT = "GeneratingImage";
+
+    /**
      * 文生图单元名称列表。
      */
-    public final static String[] TEXT_TO_IMAGE_UNIT = new String[]{"DallE"};
+    public final static String[] TEXT_TO_IMAGE_UNIT = new String[]{GENERATING_IMAGE_UNIT};
 
     /**
      * 默认文本生成单元名。

@@ -244,12 +244,14 @@ public class ChannelManager {
             return null;
         }
 
-        if (channel.isProcessing()) {
-            // 说明：早期这里预留了「任务仍在队列中未被执行时直接出队」的分支（原 TODO XJW），
-            // 但那样的处理会让调用方永远收不到应答（既不返回结果也不返回失败）。
-            // 现在文本生成统一走任务执行器的生成队列，仍然保持「一律按 sn 中断」，
-            // 由单元侧回告失败，从而保证调用方一定得到响应。
-            this.cellet.interrupt(channel.getLastUnitMetaSn());
+        synchronized (channel) {
+            if (channel.isProcessing()) {
+                long sn = channel.getLastUnitMetaSn();
+                if (channel.hasActiveImageTask()) {
+                    channel.finishImageTask(sn, cube.common.state.AIGCStateCode.Interrupted, null);
+                }
+                this.cellet.interrupt(sn);
+            }
         }
 
         return channel;
@@ -282,9 +284,11 @@ public class ChannelManager {
         Iterator<AIGCChannel> iter = this.channelMap.values().iterator();
         while (iter.hasNext()) {
             AIGCChannel channel = iter.next();
-            if (now - channel.getProcessingTimestamp() >= PROCESSING_RESET_PERIOD) {
-                // 重置状态
-                channel.setProcessing(false);
+            synchronized (channel) {
+                if (!channel.hasActiveImageTask() && now - channel.getProcessingTimestamp() >= PROCESSING_RESET_PERIOD) {
+                    // 重置状态
+                    channel.setProcessing(false);
+                }
             }
 
             if (now - channel.getActiveTimestamp() >= CHANNEL_TIMEOUT) {

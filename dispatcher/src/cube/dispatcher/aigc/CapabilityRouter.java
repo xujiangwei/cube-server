@@ -162,8 +162,8 @@ public final class CapabilityRouter {
     /**
      * 处理端点断开。
      *
-     * <p>标记状态为断开并丢弃快照，同时清理该会话持有的通道与完成订阅，
-     * 避免把后续请求路由到已失效的连接。</p>
+     * <p>标记状态为断开并丢弃快照，同时清理该会话持有的完成订阅。
+     * 已建立频道保留到正常 TTL 回收，以便区分频道不存在与频道所属服务暂不可用。</p>
      *
      * @param source 断开的会话句柄
      */
@@ -174,7 +174,6 @@ public final class CapabilityRouter {
                 state.disconnected = true;
             }
         }
-        channels.entrySet().removeIf(e -> e.getValue().source == source);
         completions.entrySet().removeIf(e -> e.getValue().source == source);
         pendingChannels.entrySet().removeIf(e -> e.getValue().owner.source == source);
         detectionStreams.entrySet().removeIf(e -> e.getValue().source == source);
@@ -351,6 +350,7 @@ public final class CapabilityRouter {
         }
         String channel = data.optString("channel", data.optString("code", ""));
         boolean chat = AIGCAction.Chat.name.equals(action);
+        boolean textToImage = AIGCAction.TextToImage.name.equals(action);
         boolean requestChannel = AIGCAction.RequestChannel.name.equals(action);
         String audioSubtask = audioSubtask(action);
         boolean completion = AIGCAction.ChatCompletion.name.equals(action);
@@ -363,10 +363,10 @@ public final class CapabilityRouter {
             }
             return owner.director;
         }
-        if (!requestChannel && audioSubtask == null && !completion && !chat && !channelControl) {
+        if (!requestChannel && audioSubtask == null && !completion && !chat && !textToImage && !channelControl) {
             return null;
         }
-        String unit = data.optString("unit", ModelConfig.BAIZE_UNIT);
+        String unit = data.optString("unit", textToImage ? ModelConfig.GENERATING_IMAGE_UNIT : ModelConfig.BAIZE_UNIT);
         JSONObject request = completion ? data.optJSONObject("request") : null;
         if (completion) {
             if (request == null) {
@@ -382,11 +382,15 @@ public final class CapabilityRouter {
         String key = audioSubtask != null ? "subtask:" + audioSubtask : completion ? completionKey(request)
                 : "unit:" + unit.toLowerCase(Locale.ROOT);
         Owner owner = channels.get(channel);
-        if (chat || channelControl) {
+        if (chat || textToImage || channelControl) {
+            if (owner == null && (textToImage || channelControl)) {
+                throw new CapabilityUnavailableException(cube.common.state.AIGCStateCode.NotFound,
+                        "Channel not found; request a new channel");
+            }
             if (owner == null || !owner.live()) {
                 throw unavailable("Channel owner unavailable; request a new channel");
             }
-            if (plainChat && !matches(owner.director, unit, null, null)) {
+            if ((plainChat || textToImage) && !matches(owner.director, unit, null, null)) {
                 throw unavailable("Channel unit unavailable: " + unit);
             }
             owner.touched = System.currentTimeMillis();
@@ -696,18 +700,19 @@ public final class CapabilityRouter {
         boolean completion = AIGCAction.ChatCompletion.name.equals(request.getName());
         String audioSubtask = audioSubtask(request.getName());
         boolean chat = AIGCAction.Chat.name.equals(request.getName());
+        boolean textToImage = AIGCAction.TextToImage.name.equals(request.getName());
         boolean channelControl = AIGCAction.GetChannelInfo.name.equals(request.getName())
                 || AIGCAction.KeepAliveChannel.name.equals(request.getName()) || AIGCAction.StopChannel.name.equals(request.getName());
-        if (!channel && !completion && audioSubtask == null && !chat && !channelControl) {
+        if (!channel && !completion && audioSubtask == null && !chat && !textToImage && !channelControl) {
             return;
         }
         Packet packet = new Packet(request);
-        String unit = packet.data.optString("unit", ModelConfig.BAIZE_UNIT);
-        if (chat || channelControl) {
+        String unit = packet.data.optString("unit", textToImage ? ModelConfig.GENERATING_IMAGE_UNIT : ModelConfig.BAIZE_UNIT);
+        if (chat || textToImage || channelControl) {
             Owner owner = channels.get(packet.data.optString("channel", packet.data.optString("code", "")));
             boolean plainChat = chat && Consts.PATTERN_CHAT.equalsIgnoreCase(packet.data.optString("pattern", Consts.PATTERN_CHAT));
             if (owner == null || !owner.live() || owner.director != director || owner.source != source
-                    || (plainChat && !matches(director, unit, null, null))) {
+                    || ((plainChat || textToImage) && !matches(director, unit, null, null))) {
                 throw unavailable("Channel owner or unit changed before sending");
             }
             return;

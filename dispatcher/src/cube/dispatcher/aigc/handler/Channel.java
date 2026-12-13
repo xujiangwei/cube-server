@@ -6,7 +6,9 @@
 
 package cube.dispatcher.aigc.handler;
 
+import cube.aigc.ModelConfig;
 import cube.common.entity.AIGCChannel;
+import cube.common.state.AIGCStateCode;
 import cube.dispatcher.aigc.AccessController;
 import cube.dispatcher.aigc.Manager;
 import org.eclipse.jetty.http.HttpStatus;
@@ -39,33 +41,36 @@ public class Channel extends ContextHandler {
         @Override
         public void doPost(HttpServletRequest request, HttpServletResponse response) {
             if (!this.controller.filter(request)) {
-                this.respond(response, HttpStatus.NOT_ACCEPTABLE_406, this.makeError(HttpStatus.NOT_ACCEPTABLE_406));
+                this.respondAIGCError(response, AIGCStateCode.Busy);
                 this.complete();
                 return;
             }
 
             String token = this.getApiToken(request);
             if (!Manager.getInstance().checkToken(token, this.getDevice(request))) {
-                this.respond(response, HttpStatus.UNAUTHORIZED_401, this.makeError(HttpStatus.UNAUTHORIZED_401));
+                this.respondAIGCError(response, AIGCStateCode.NoToken);
                 this.complete();
                 return;
             }
 
-            String participant = null;
-            String unit = cube.aigc.ModelConfig.BAIZE_UNIT;
+            String participant;
+            String unit;
             try {
                 JSONObject json = this.readBodyAsJSONObject(request);
-                participant = json.getString("participant");
-                unit = json.optString("unit", cube.aigc.ModelConfig.BAIZE_UNIT);
+                participant = json.getString("participant").trim();
+                unit = json.has("unit") ? json.getString("unit").trim() : ModelConfig.BAIZE_UNIT;
+                if (participant.isEmpty() || unit.isEmpty()) {
+                    throw new IllegalArgumentException("Empty participant or unit");
+                }
             } catch (Exception e) {
-                this.respond(response, HttpStatus.FORBIDDEN_403, this.makeError(HttpStatus.FORBIDDEN_403));
+                this.respondAIGCError(response, AIGCStateCode.InvalidParameter);
                 this.complete();
                 return;
             }
 
-            if (null == participant) {
-                // 参数错误
-                this.respond(response, HttpStatus.NOT_FOUND_404, this.makeError(HttpStatus.NOT_FOUND_404));
+            if (ModelConfig.isTextToImageUnit(unit)) {
+                this.respondAIGCReply(response,
+                        Manager.getInstance().requestChannelResponse(token, participant, unit));
                 this.complete();
                 return;
             }
@@ -87,26 +92,19 @@ public class Channel extends ContextHandler {
         public void doGet(HttpServletRequest request, HttpServletResponse response) {
             String token = this.getApiToken(request);
             if (!Manager.getInstance().checkToken(token, this.getDevice(request))) {
-                this.respond(response, HttpStatus.UNAUTHORIZED_401, this.makeError(HttpStatus.UNAUTHORIZED_401));
+                this.respondAIGCError(response, AIGCStateCode.NoToken);
                 this.complete();
                 return;
             }
 
             String channelCode = request.getParameter("cc");
-            if (null == channelCode) {
-                this.respond(response, HttpStatus.BAD_REQUEST_400, this.makeError(HttpStatus.BAD_REQUEST_400));
+            if (null == channelCode || channelCode.trim().isEmpty()) {
+                this.respondAIGCError(response, AIGCStateCode.InvalidParameter);
                 this.complete();
                 return;
             }
 
-            JSONObject data = Manager.getInstance().getChannel(token, channelCode);
-            if (null == data) {
-                this.respond(response, HttpStatus.NOT_FOUND_404, this.makeError(HttpStatus.NOT_FOUND_404));
-                this.complete();
-                return;
-            }
-
-            this.respondOk(response, data);
+            this.respondAIGCReply(response, Manager.getInstance().getChannelResponse(token, channelCode));
             this.complete();
         }
     }

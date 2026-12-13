@@ -30,7 +30,6 @@ import cube.service.aigc.AIGCService;
 import cube.service.aigc.knowledge.KnowledgeBase;
 import cube.service.aigc.knowledge.KnowledgeFramework;
 import cube.service.aigc.listener.KnowledgeQAListener;
-import cube.service.aigc.listener.TextToImageListener;
 import cube.util.JSONUtils;
 import cube.util.TextUtils;
 import org.json.JSONArray;
@@ -60,6 +59,12 @@ public class ChatTask extends ServiceTask {
     public void run() {
         ActionDialect dialect = new ActionDialect(this.primitive);
         Packet packet = new Packet(dialect);
+
+        if (ModelConfig.GENERATING_IMAGE_UNIT.equalsIgnoreCase(packet.data.optString("unit", "").trim())
+                && Consts.PATTERN_CHAT.equalsIgnoreCase(packet.data.optString("pattern", Consts.PATTERN_CHAT))) {
+            new TextToImageTask(this.cellet, this.talkContext, this.primitive, this.responseTime).run();
+            return;
+        }
 
         String token = getTokenCode(dialect);
 
@@ -113,6 +118,12 @@ public class ChatTask extends ServiceTask {
 
         // 检查频道
         AIGCChannel channel = service.getChannel(channelCode);
+        if (channel != null && !channel.belongsTo(service.getToken(token))) {
+            cellet.speak(talkContext, makeResponse(dialect, packet,
+                    AIGCStateCode.InconsistentToken.code, new JSONObject()));
+            markResponseTime();
+            return;
+        }
         if (null == channel) {
             // 创建指定的频道
             Logger.i(this.getClass(), "#run - Create new channel for token: " + token);
@@ -123,91 +134,53 @@ public class ChatTask extends ServiceTask {
 
         // 根据工作模式进行调用
         if (pattern.equalsIgnoreCase(Consts.PATTERN_CHAT)) {
-            // 判断单元任务类型
-            if (ModelConfig.isTextToImageUnit(unit)) {
-                // 执行 Text to Image
-                success = service.generateImage(accounting, channel, content, unit, new TextToImageListener() {
-                    @Override
-                    public void onProcessing(AIGCChannel channel) {
-                        cellet.speak(talkContext,
-                                makeResponse(dialect, packet, AIGCStateCode.Processing.code, channel.toInfo()));
-                        markResponseTime();
-                    }
-
-                    @Override
-                    public void onCompleted(GeneratingRecord record) {
-                        finishMonitoring("succeeded");
-                        cellet.speak(talkContext,
-                                makeResponse(dialect, packet, AIGCStateCode.Ok.code, record.toJSON()));
-                        markResponseTime();
-                    }
-
-                    @Override
-                    public void onFailed(AIGCChannel channel, AIGCStateCode stateCode) {
-                        finishMonitoring(stateCode == AIGCStateCode.Interrupted || stateCode == AIGCStateCode.Cancelled ? "cancelled" : "failed");
-                        if (stateCode == AIGCStateCode.Interrupted) {
-                            // 被中断
-                            GeneratingRecord record = new GeneratingRecord(unit,
-                                    content, Consts.ANSWER_INTERRUPTED);
+            // 执行文本生成
+            success = service.generateText(accounting, channelCode, content, unit, option, recordList, histories,
+                    null, categories, recordable, networking, new GenerateTextListener() {
+                        @Override
+                        public void onGenerated(AIGCChannel channel, GeneratingRecord record) {
+                            finishMonitoring("succeeded");
                             cellet.speak(talkContext,
                                     makeResponse(dialect, packet, AIGCStateCode.Ok.code, record.toJSON()));
                             markResponseTime();
-                        } else {
-                            cellet.speak(talkContext,
-                                    makeResponse(dialect, packet, AIGCStateCode.UnitError.code, new JSONObject()));
-                            markResponseTime();
+
+                            // 写入事件
+                            AppEvent appEvent = new AppEvent(AppEvent.Chat, System.currentTimeMillis(),
+                                    channel.getAuthToken().getContactId(),
+                                    AppEvent.createChatSuccessfulData(record));
+                            if (!service.getStorage().writeAppEvent(appEvent)) {
+                                Logger.w(ChatTask.class, "Writes app event failed (chat) - cid: " +
+                                        channel.getAuthToken().getContactId());
+                            }
                         }
-                    }
-                });
-            } else {
-                // 执行文本生成
-                success = service.generateText(accounting, channelCode, content, unit, option, recordList, histories,
-                        null, categories, recordable, networking, new GenerateTextListener() {
-                            @Override
-                            public void onGenerated(AIGCChannel channel, GeneratingRecord record) {
-                                finishMonitoring("succeeded");
+
+                        @Override
+                        public void onFailed(AIGCChannel channel, AIGCStateCode stateCode) {
+                            finishMonitoring(stateCode == AIGCStateCode.Interrupted || stateCode == AIGCStateCode.Cancelled ? "cancelled" : "failed");
+                            if (stateCode == AIGCStateCode.Interrupted) {
+                                // 被中断
+                                GeneratingRecord record = new GeneratingRecord(unit,
+                                        content, Consts.ANSWER_INTERRUPTED);
                                 cellet.speak(talkContext,
                                         makeResponse(dialect, packet, AIGCStateCode.Ok.code, record.toJSON()));
                                 markResponseTime();
-
-                                // 写入事件
-                                AppEvent appEvent = new AppEvent(AppEvent.Chat, System.currentTimeMillis(),
-                                        channel.getAuthToken().getContactId(),
-                                        AppEvent.createChatSuccessfulData(record));
-                                if (!service.getStorage().writeAppEvent(appEvent)) {
-                                    Logger.w(ChatTask.class, "Writes app event failed (chat) - cid: " +
-                                            channel.getAuthToken().getContactId());
-                                }
+                            } else {
+                                cellet.speak(talkContext,
+                                        makeResponse(dialect, packet, stateCode.code, new JSONObject()));
+                                markResponseTime();
                             }
 
-                            @Override
-                            public void onFailed(AIGCChannel channel, AIGCStateCode stateCode) {
-                                finishMonitoring(stateCode == AIGCStateCode.Interrupted || stateCode == AIGCStateCode.Cancelled ? "cancelled" : "failed");
-                                if (stateCode == AIGCStateCode.Interrupted) {
-                                    // 被中断
-                                    GeneratingRecord record = new GeneratingRecord(unit,
-                                            content, Consts.ANSWER_INTERRUPTED);
-                                    cellet.speak(talkContext,
-                                            makeResponse(dialect, packet, AIGCStateCode.Ok.code, record.toJSON()));
-                                    markResponseTime();
-                                } else {
-                                    cellet.speak(talkContext,
-                                            makeResponse(dialect, packet, stateCode.code, new JSONObject()));
-                                    markResponseTime();
-                                }
-
-                                // 写入事件
-                                AppEvent appEvent = new AppEvent(AppEvent.Chat, System.currentTimeMillis(),
-                                        channel.getAuthToken().getContactId(),
-                                        AppEvent.createChatFailedData(channel.getLastUnitMetaSn(), stateCode,
-                                                content, unit));
-                                if (!service.getStorage().writeAppEvent(appEvent)) {
-                                    Logger.w(ChatTask.class, "Writes app event failed (chat) - cid: " +
-                                            channel.getAuthToken().getContactId());
-                                }
+                            // 写入事件
+                            AppEvent appEvent = new AppEvent(AppEvent.Chat, System.currentTimeMillis(),
+                                    channel.getAuthToken().getContactId(),
+                                    AppEvent.createChatFailedData(channel.getLastUnitMetaSn(), stateCode,
+                                            content, unit));
+                            if (!service.getStorage().writeAppEvent(appEvent)) {
+                                Logger.w(ChatTask.class, "Writes app event failed (chat) - cid: " +
+                                        channel.getAuthToken().getContactId());
                             }
-                        });
-            }
+                        }
+                    });
         } else if (pattern.equalsIgnoreCase(Consts.PATTERN_KNOWLEDGE)) {
             // 执行知识库问答
             int searchTopK = packet.data.has("searchTopK")

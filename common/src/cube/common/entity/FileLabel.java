@@ -420,26 +420,37 @@ public class FileLabel extends Entity {
      */
     public void resetURLsToken(String token) {
         if (null != this.fileURL) {
-            int index = this.fileURL.indexOf("token=");
-            if (index > 0) {
-                String prefix = this.fileURL.substring(0, index);
-                this.fileURL = prefix + "token=" + token;
-            }
-            else {
-                this.fileURL = this.fileURL + "&token=" + token;
-            }
+            this.fileURL = resetURLToken(this.fileURL, token);
         }
 
         if (null != this.fileSecureURL) {
-            int index = this.fileSecureURL.indexOf("token=");
-            if (index > 0) {
-                String prefix = this.fileSecureURL.substring(0, index);
-                this.fileSecureURL = prefix + "token=" + token;
-            }
-            else {
-                this.fileSecureURL = this.fileSecureURL + "&token=" + token;
+            this.fileSecureURL = resetURLToken(this.fileSecureURL, token);
+        }
+    }
+
+    private static String resetURLToken(String url, String token) {
+        int fragmentIndex = url.indexOf('#');
+        String fragment = fragmentIndex < 0 ? "" : url.substring(fragmentIndex);
+        String address = fragmentIndex < 0 ? url : url.substring(0, fragmentIndex);
+        int queryIndex = address.indexOf('?');
+        if (queryIndex < 0) {
+            return address + "?token=" + token + fragment;
+        }
+
+        String[] parameters = address.substring(queryIndex + 1).split("&", -1);
+        boolean replaced = false;
+        for (int i = 0; i < parameters.length; i++) {
+            if (parameters[i].startsWith("token=")) {
+                parameters[i] = "token=" + token;
+                replaced = true;
             }
         }
+        String query = String.join("&", parameters);
+        if (!replaced) {
+            String separator = query.isEmpty() || query.endsWith("&") ? "" : "&";
+            query += separator + "token=" + token;
+        }
+        return address.substring(0, queryIndex + 1) + query + fragment;
     }
 
     /**

@@ -256,29 +256,46 @@ public class AIGCCellet extends AbstractCellet {
      * @return 响应方言；超时或失败返回 {@code null} 。
      */
     public ActionDialect transmit(TalkContext talkContext, ActionDialect dialect, long timeout, long sn) {
+        return this.transmit(talkContext, dialect, timeout, sn, null);
+    }
+
+    /** 图像任务在同一频道锁内检查取消状态并登记等待，避免中断先于等待登记。 */
+    public ActionDialect transmit(TalkContext talkContext, ActionDialect dialect, long timeout, long sn,
+                                  cube.common.entity.AIGCChannel imageChannel) {
         if (talkContext instanceof Relay.Context) {
             Relay.Context context = (Relay.Context) talkContext;
             return context.owner.transmit(context, dialect, timeout);
         }
         Responder responder = AIGCAction.SpecializedDetection.name.equals(dialect.getName())
+                || imageChannel != null
                 || (AIGCAction.Multimodal.name.equals(dialect.getName()) && dialect.containsParam("streamDeadline"))
                 ? new Responder(sn, dialect, talkContext) : new Responder(sn, dialect);
-        this.responderList.add(responder);
-
-        if (!this.speak(talkContext, dialect)) {
-            Logger.w(AIGCCellet.class, "Speak session error: " + talkContext.getSessionHost());
-            this.responderList.remove(responder);
-            return null;
+        if (imageChannel == null) {
+            this.responderList.add(responder);
+        } else {
+            synchronized (imageChannel) {
+                if (!imageChannel.hasActiveImageTask() || imageChannel.getLastUnitMetaSn() != sn) {
+                    return new ActionDialect("interrupt");
+                }
+                this.responderList.add(responder);
+            }
         }
 
-        ActionDialect response = responder.waitingFor(timeout);
-        if (null == response) {
-            Logger.w(AIGCCellet.class, "Response is null: " + talkContext.getSessionHost());
+        try {
+            if (!this.speak(talkContext, dialect)) {
+                Logger.w(AIGCCellet.class, "Speak session error: "
+                        + (talkContext == null ? "unknown" : talkContext.getSessionHost()));
+                return null;
+            }
+            ActionDialect response = responder.waitingFor(timeout);
+            if (null == response) {
+                Logger.w(AIGCCellet.class, "Response is null: "
+                        + (talkContext == null ? "unknown" : talkContext.getSessionHost()));
+            }
+            return response;
+        } finally {
             this.responderList.remove(responder);
-            return null;
         }
-
-        return response;
     }
 
     /**
@@ -523,6 +540,9 @@ public class AIGCCellet extends AbstractCellet {
         } else if (AIGCAction.Chat.name.equals(action)) {
             // 来自 Dispatcher 的请求
             this.execute(new ChatTask(this, talkContext, primitive,
+                    this.markResponseTime(action)));
+        } else if (AIGCAction.TextToImage.name.equals(action)) {
+            this.execute(new TextToImageTask(this, talkContext, primitive,
                     this.markResponseTime(action)));
         } else if (AIGCAction.Multimodal.name.equals(action)) {
             // 来自 Dispatcher 的请求

@@ -540,6 +540,7 @@ public class Manager implements Tickable, PerformerListener {
         this.registerHandler(httpServer, new QueryUsages());
         this.registerHandler(httpServer, new ChatHistory());
         this.registerHandler(httpServer, new TextToFile());
+        this.registerHandler(httpServer, new TextToImage());
         this.registerHandler(httpServer, new GetQueueCount());
         this.registerHandler(httpServer, new ApplyStream());
 
@@ -2279,6 +2280,12 @@ public class Manager implements Tickable, PerformerListener {
      * @return 通道对象；失败返回 {@code null} 。
      */
     public AIGCChannel requestChannel(String token, String participant, String unit) {
+        Packet reply = this.requestChannelResponse(token, participant, unit);
+        return reply != null && Packet.extractCode(reply) == AIGCStateCode.Ok.code
+                ? new AIGCChannel(Packet.extractDataPayload(reply)) : null;
+    }
+
+    public Packet requestChannelResponse(String token, String participant, String unit) {
         JSONObject data = new JSONObject();
         data.put("token", token);
         data.put("participant", participant);
@@ -2291,15 +2298,7 @@ public class Manager implements Tickable, PerformerListener {
             return null;
         }
 
-        Packet responsePacket = new Packet(response);
-        if (Packet.extractCode(responsePacket) != AIGCStateCode.Ok.code) {
-            Logger.w(Manager.class, "#requestChannel - Response state code is NOT Ok : " + participant +
-                    " - " + Packet.extractCode(responsePacket));
-            return null;
-        }
-
-        AIGCChannel channel = new AIGCChannel(Packet.extractDataPayload(responsePacket));
-        return channel;
+        return new Packet(response);
     }
 
     /**
@@ -2340,6 +2339,12 @@ public class Manager implements Tickable, PerformerListener {
      * @return 通道 JSON ；失败返回 {@code null} 。
      */
     public JSONObject getChannel(String token, String channelCode) {
+        Packet reply = this.getChannelResponse(token, channelCode);
+        return reply != null && Packet.extractCode(reply) == AIGCStateCode.Ok.code
+                ? Packet.extractDataPayload(reply) : null;
+    }
+
+    public Packet getChannelResponse(String token, String channelCode) {
         JSONObject data = new JSONObject();
         data.put("code", channelCode);
 
@@ -2352,14 +2357,7 @@ public class Manager implements Tickable, PerformerListener {
             return null;
         }
 
-        Packet responsePacket = new Packet(response);
-        if (Packet.extractCode(responsePacket) != AIGCStateCode.Ok.code) {
-            Logger.w(Manager.class, "#getChannel - Response state code is NOT Ok: " + channelCode +
-                    " - " + Packet.extractCode(responsePacket));
-            return null;
-        }
-
-        return Packet.extractDataPayload(responsePacket);
+        return new Packet(response);
     }
 
     /**
@@ -2500,6 +2498,16 @@ public class Manager implements Tickable, PerformerListener {
                     " - " + Packet.extractCode(responsePacket));
             return null;
         }
+    }
+
+    /** 提交异步文生图任务，结果通过频道查询。 */
+    public Packet submitTextToImage(String token, String channelCode, TextToImageInput input) {
+        JSONObject data = input.toJSON().put("channel", channelCode);
+        Packet packet = new Packet(AIGCAction.TextToImage.name, data);
+        ActionDialect request = packet.toDialect();
+        request.addParam("token", token);
+        ActionDialect response = this.syncTransmit(AIGCCellet.NAME, request, 30 * 1000);
+        return response == null ? null : new Packet(response);
     }
 
     /**
