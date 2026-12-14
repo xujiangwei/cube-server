@@ -35,11 +35,6 @@ public class ModelConfig implements JSONable {
     public final static String GENERATING_IMAGE_UNIT = "GeneratingImage";
 
     /**
-     * 文生图单元名称列表。
-     */
-    public final static String TEXT_TO_IMAGE_UNIT = GENERATING_IMAGE_UNIT;
-
-    /**
      * 默认文本生成单元名。
      */
     public final static String BAIZE_UNIT = "Baize";
@@ -186,7 +181,7 @@ public class ModelConfig implements JSONable {
      * @return 处理结果。
      */
     public static boolean isTextToImageUnit(String unitName) {
-        return TEXT_TO_IMAGE_UNIT.equalsIgnoreCase(unitName) || GENERATING_IMAGE_UNIT.equalsIgnoreCase(unitName);
+        return GENERATING_IMAGE_UNIT.equalsIgnoreCase(unitName);
     }
 
     /**
