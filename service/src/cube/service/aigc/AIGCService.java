@@ -2516,7 +2516,9 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
         }
     }
 
-    /** 提交文生图任务，返回可供 REST 层保留的明确受理状态。 */
+    /**
+     * 提交文生图任务，返回可供 REST 层保留的明确受理状态。
+     */
     public AIGCStateCode submitTextToImage(UsageContext accounting, AIGCChannel channel,
                                            TextToImageInput input, TextToImageListener listener) {
         if (!this.isStarted()) {
