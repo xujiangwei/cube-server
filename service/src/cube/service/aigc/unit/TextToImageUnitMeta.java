@@ -20,8 +20,10 @@ import org.json.JSONObject;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
-/** 单元独立队列中的文生图任务，所有执行出口均发布可查询终态。 */
+/** 单元独立队列中的文生图任务，所有执行出口均通知监听器。 */
 public class TextToImageUnitMeta extends UnitMeta {
 
     public static final long TIMEOUT_MILLIS = 240000L;
@@ -32,6 +34,11 @@ public class TextToImageUnitMeta extends UnitMeta {
     private final TextToImageListener listener;
     private final long queryTime = System.currentTimeMillis();
     private final AtomicBoolean completed = new AtomicBoolean();
+    private final CountDownLatch completion = new CountDownLatch(1);
+
+    // 执行与取消状态均由频道锁保护，与应答等待登记使用同一把锁。
+    private Thread executionThread;
+    private AIGCStateCode cancellation;
 
     public TextToImageUnitMeta(AIGCService service, AIGCUnit unit, AIGCChannel channel,
                                String text, TextToImageListener listener) {
@@ -51,6 +58,41 @@ public class TextToImageUnitMeta extends UnitMeta {
         return this.sn;
     }
 
+    public AIGCChannel getChannel() {
+        return this.channel;
+    }
+
+    public boolean canAwaitResponse() {
+        synchronized (this.channel) {
+            return !this.completed.get() && this.cancellation == null
+                    && this.channel.getLastUnitMetaSn() == this.sn
+                    && this.service.getTaskExecutor().isActiveTextToImage(this);
+        }
+    }
+
+    public void cancel(AIGCStateCode state) {
+        synchronized (this.channel) {
+            if (this.completed.get()) {
+                return;
+            }
+            this.cancellation = state;
+            if (this.executionThread == null) {
+                this.complete(state, null, null);
+            } else {
+                this.service.getCellet().interrupt(this.sn);
+                this.executionThread.interrupt();
+            }
+        }
+    }
+
+    public void awaitCompletion(long timeoutNanos) {
+        try {
+            this.completion.await(timeoutNanos, TimeUnit.NANOSECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     @Override
     public void onRejected() {
         this.complete(AIGCStateCode.UnitNoReady, null, null);
@@ -58,9 +100,12 @@ public class TextToImageUnitMeta extends UnitMeta {
 
     @Override
     public void process() {
-        if (!this.channel.startImageTask(this.sn)) {
-            this.complete(AIGCStateCode.Interrupted, null, null);
-            return;
+        synchronized (this.channel) {
+            if (!this.canAwaitResponse()) {
+                this.complete(AIGCStateCode.Interrupted, null, null);
+                return;
+            }
+            this.executionThread = Thread.currentThread();
         }
         AIGCStateCode state = AIGCStateCode.UnitError;
         JSONObject payload = null;
@@ -73,6 +118,10 @@ public class TextToImageUnitMeta extends UnitMeta {
                     Logger.w(getClass(), "TextToImage processing callback failed", error);
                 }
             }
+            if (!this.canAwaitResponse()) {
+                state = AIGCStateCode.Interrupted;
+                return;
+            }
             try {
                 meterBegin();
             } catch (IllegalStateException unavailable) {
@@ -81,7 +130,7 @@ public class TextToImageUnitMeta extends UnitMeta {
             }
             Packet request = new Packet(this.sn, AIGCAction.TextToImage.name, this.input.toUnitJson());
             ActionDialect dialect = this.service.getCellet().transmit(this.unit.getContext(),
-                    request.toDialect(), TIMEOUT_MILLIS, this.sn, this.channel);
+                    request.toDialect(), TIMEOUT_MILLIS, this.sn, this);
             if (dialect == null) {
                 state = Thread.currentThread().isInterrupted() ? AIGCStateCode.Interrupted : AIGCStateCode.Timeout;
                 return;
@@ -97,6 +146,13 @@ public class TextToImageUnitMeta extends UnitMeta {
                 return;
             }
             state = AIGCStateCode.parse(Packet.extractCode(response));
+            // 单元以 Processing 返回繁忙终态，转换为 Future 可识别的 Busy。
+            if (state == AIGCStateCode.Processing) {
+                state = AIGCStateCode.Busy;
+            } else if (state == AIGCStateCode.Inferencing) {
+                // 此协议只返回一次最终应答，推理中状态属于非法应答。
+                state = AIGCStateCode.DataStructureError;
+            }
             payload = response.data.optJSONObject("data");
             if (state != AIGCStateCode.Ok) {
                 return;
@@ -111,6 +167,12 @@ public class TextToImageUnitMeta extends UnitMeta {
             Logger.w(getClass(), "TextToImage execution failed", error);
         } finally {
             this.complete(state, state == AIGCStateCode.Ok ? record : null, payload);
+            synchronized (this.channel) {
+                this.executionThread = null;
+                if (this.cancellation != null) {
+                    Thread.interrupted();
+                }
+            }
         }
     }
 
@@ -162,12 +224,18 @@ public class TextToImageUnitMeta extends UnitMeta {
     }
 
     private void complete(AIGCStateCode state, GeneratingRecord record, JSONObject payload) {
-        if (!this.completed.compareAndSet(false, true)) {
-            return;
-        }
-        if (!this.channel.finishImageTask(this.sn, state, record)) {
-            state = AIGCStateCode.Interrupted;
-            record = null;
+        synchronized (this.channel) {
+            if (!this.completed.compareAndSet(false, true)) {
+                return;
+            }
+            if (this.cancellation != null) {
+                state = this.cancellation;
+                record = null;
+            }
+            if (!this.service.getTaskExecutor().finishTextToImage(this)) {
+                state = AIGCStateCode.Interrupted;
+                record = null;
+            }
         }
         try {
             meterFinish(payload, state == AIGCStateCode.Ok ? "succeeded" : "failed");
@@ -204,5 +272,6 @@ public class TextToImageUnitMeta extends UnitMeta {
                 Logger.w(getClass(), "TextToImage completion callback failed", error);
             }
         }
+        this.completion.countDown();
     }
 }

@@ -15,6 +15,7 @@ import cube.common.action.AIGCAction;
 import cube.common.entity.Contact;
 import cube.common.entity.Device;
 import cube.common.entity.FileLabel;
+import cube.common.entity.TextToImageInput;
 import cube.common.state.AIGCStateCode;
 import cube.dispatcher.Director;
 import cube.dispatcher.Performer;
@@ -66,6 +67,7 @@ public class ManagerRobustnessTest {
             testConcurrentSubmission(nucleus);
             testSnapshotsAndStop(nucleus);
             testExpiry(nucleus);
+            testImageLifecycle(nucleus);
             testPerformer(nucleus);
             System.out.println("ManagerRobustnessTest: " + assertions + " assertions passed");
         } finally {
@@ -411,6 +413,66 @@ public class ManagerRobustnessTest {
             reply(manager, performer.lastRequest(), AIGCStateCode.Ok, successPayload(2, "expired-callback"));
             check(state(callbackExpired) == AIGCStateCode.Expired.code, "expired reply terminates pending future before tick");
             check(manager.getSpeechEmotionRecognitionFuture("expired-callback") == null, "expired reply removes cached task before tick");
+        } finally {
+            manager.stop();
+        }
+    }
+
+    private static void testImageLifecycle(Nucleus nucleus) throws Exception {
+        Manager manager = new Manager();
+        FakePerformer performer = new FakePerformer(nucleus);
+        AuthToken owner = new AuthToken(TOKEN, "regression", "app", 42L, 0, Long.MAX_VALUE, false);
+        TextToImageInput input = new TextToImageInput(new JSONObject().put("content", "prompt"));
+        manager.start(performer);
+        try {
+            Manager.TextToImageFuture expired = manager.submitTextToImage(owner, "channel", input);
+            ActionDialect oldRequest = performer.lastRequest();
+            long oldSn = expired.toJSON().getLong("sn");
+            check(map(manager, "pendingRequests").size() == 1 && map(manager, "pendingFutures").size() == 1,
+                    "image request registered in both pending indexes");
+            setLong(expired, "timestamp", System.currentTimeMillis() - HOUR - 1);
+            check(manager.getTextToImageFuture(oldSn) == null && state(expired) == AIGCStateCode.Expired.code,
+                    "GET expires image Future from creation time");
+            check(map(manager, "pendingRequests").isEmpty() && map(manager, "pendingFutures").isEmpty(),
+                    "GET expiry detaches image pending indexes");
+            reply(manager, oldRequest, AIGCStateCode.Ok,
+                    new JSONObject().put("sn", oldSn).put("result", TextToImageHttpTest.completedRecord()));
+            check(state(expired) == AIGCStateCode.Expired.code, "late image response cannot revive expired Future");
+
+            Manager.TextToImageFuture tickExpired = manager.submitTextToImage(owner, "channel", input);
+            setLong(tickExpired, "timestamp", System.currentTimeMillis() - HOUR - 1);
+            setLong(manager, "lastTickTime", System.currentTimeMillis() - 60000);
+            manager.onTick(System.currentTimeMillis());
+            check(state(tickExpired) == AIGCStateCode.Expired.code && map(manager, "textToImageFutureMap").isEmpty()
+                    && map(manager, "pendingRequests").isEmpty() && map(manager, "pendingFutures").isEmpty(),
+                    "maintenance expires image Future and associations");
+
+            Manager.TextToImageFuture callbackExpired = manager.submitTextToImage(owner, "channel", input);
+            setLong(callbackExpired, "timestamp", System.currentTimeMillis() - HOUR - 1);
+            reply(manager, performer.lastRequest(), AIGCStateCode.Busy,
+                    new JSONObject().put("sn", callbackExpired.toJSON().getLong("sn")));
+            check(state(callbackExpired) == AIGCStateCode.Expired.code && map(manager, "pendingRequests").isEmpty(),
+                    "expired image response cleans pending before maintenance");
+
+            Manager.TextToImageFuture stopped = manager.submitTextToImage(owner, "channel", input);
+            ActionDialect beforeStop = performer.lastRequest();
+            manager.stop();
+            check(state(stopped) == AIGCStateCode.Cancelled.code && map(manager, "textToImageFutureMap").isEmpty()
+                    && map(manager, "pendingRequests").isEmpty() && map(manager, "pendingFutures").isEmpty(),
+                    "stop cancels image Future and clears all indexes");
+            manager.start(performer);
+            reply(manager, beforeStop, AIGCStateCode.Ok, new JSONObject().put("sn", stopped.toJSON().getLong("sn"))
+                    .put("result", TextToImageHttpTest.completedRecord()));
+            check(state(stopped) == AIGCStateCode.Cancelled.code, "restart ignores old image callback");
+            performer.sendSuccess = false;
+            check(state(manager.submitTextToImage(owner, "channel", input)) == AIGCStateCode.Failure.code
+                    && map(manager, "pendingRequests").isEmpty(), "image send failure detaches pending request");
+            performer.sendSuccess = true;
+            performer.callbackOnSend = request -> reply(manager, request, AIGCStateCode.Ok,
+                    new JSONObject().put("sn", new Packet(request).sn).put("result", TextToImageHttpTest.completedRecord()));
+            check(state(manager.submitTextToImage(owner, "channel", input)) == 0
+                    && map(manager, "pendingRequests").isEmpty() && map(manager, "pendingFutures").isEmpty(),
+                    "immediate image callback completes pre-registered Future");
         } finally {
             manager.stop();
         }

@@ -8,19 +8,15 @@ package cube.common.entity;
 
 import cell.core.net.Endpoint;
 import cell.util.Utils;
-import cube.aigc.ModelConfig;
 import cube.auth.AuthToken;
 import cube.common.Domain;
 import cube.common.Language;
-import cube.common.state.AIGCStateCode;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -112,14 +108,6 @@ public class AIGCChannel extends Entity {
     private volatile long lastUnitMetaSn;
 
     /**
-     * 生成图任务的记录。
-     */
-    private JSONObject imageTask;
-
-    /** 频道存活期间按 SN 保存各次图像任务的状态。 */
-    private final Map<Long, JSONObject> imageTasks = new HashMap<>();
-
-    /**
      * 创建通道。
      *
      * <p>使用随机通道码与中文语言，鉴权令牌所属域作为通道域。</p>
@@ -184,10 +172,6 @@ public class AIGCChannel extends Entity {
         this.totalAnswerWords = json.has("totalAnswerWords") ? json.getInt("totalAnswerWords") : 0;
 
         this.lastUnitMetaSn = json.has("lastMetaSn") ? json.getLong("lastMetaSn") : 0;
-        if (json.has("imageTask")) {
-            this.imageTask = new JSONObject(json.getJSONObject("imageTask").toString());
-            this.imageTasks.put(this.imageTask.getLong("sn"), this.imageTask);
-        }
 
         if (json.has("lastRecord")) {
             GeneratingRecord record = new GeneratingRecord(json.getJSONObject("lastRecord"));
@@ -364,75 +348,6 @@ public class AIGCChannel extends Entity {
      */
     public synchronized void setLastUnitMetaSn(long sn) {
         this.lastUnitMetaSn = sn;
-    }
-
-    /**
-     * 原子占用频道，并在入队前公布图像任务。
-     */
-    public synchronized boolean beginImageTask(long sn, String unit) {
-        if (!this.tryStartProcessing()) {
-            return false;
-        }
-        this.lastUnitMetaSn = sn;
-        this.activeTimestamp = System.currentTimeMillis();
-        this.imageTask = new JSONObject().put("sn", sn).put("unit", unit)
-                .put("status", "queued").put("stateCode", AIGCStateCode.Processing.code);
-        this.imageTasks.put(sn, this.imageTask);
-        return true;
-    }
-
-    /** 按任务 SN 返回状态与对应记录，供异步句柄查询使用。 */
-    public synchronized JSONObject toImageTaskInfo(long sn) {
-        JSONObject task = this.imageTasks.get(sn);
-        if (task == null) {
-            return null;
-        }
-        JSONObject info = new JSONObject().put("code", this.code)
-                .put("imageTask", new JSONObject(task.toString()));
-        GeneratingRecord record = this.getRecord(sn);
-        if (record != null) {
-            info.put("lastRecord", record.toJSON());
-        }
-        return info;
-    }
-
-    public synchronized boolean hasActiveImageTask() {
-        return this.imageTask != null && this.imageTask.getLong("sn") == this.lastUnitMetaSn
-                && ("queued".equals(this.imageTask.getString("status"))
-                || "running".equals(this.imageTask.getString("status")));
-    }
-
-    public synchronized boolean startImageTask(long sn) {
-        if (!this.hasActiveImageTask() || sn != this.lastUnitMetaSn) {
-            return false;
-        }
-        this.imageTask.put("status", "running");
-        return true;
-    }
-
-    /**
-     * 结果、终态与频道释放一次发布，旧任务回调不能改写新任务。
-     */
-    public synchronized boolean finishImageTask(long sn, AIGCStateCode state, GeneratingRecord record) {
-        if (!this.hasActiveImageTask() || sn != this.lastUnitMetaSn) {
-            return false;
-        }
-        if (state == AIGCStateCode.Ok && (record == null || record.sn != sn)) {
-            throw new IllegalArgumentException("Image result SN mismatch");
-        }
-        if (record != null) {
-            synchronized (this.history) {
-                this.history.addFirst(record);
-            }
-            this.totalQueryWords += record.query == null ? 0 : record.query.length();
-            this.totalAnswerWords += record.answer == null ? 0 : record.answer.length();
-            this.rounds.incrementAndGet();
-        }
-        this.activeTimestamp = System.currentTimeMillis();
-        this.imageTask.put("status", state == AIGCStateCode.Ok ? "succeeded" : "failed")
-                .put("stateCode", state.code);
-        this.setProcessing(false);
-        return true;
     }
 
     /**
@@ -656,15 +571,9 @@ public class AIGCChannel extends Entity {
         json.put("totalQueryWords", this.totalQueryWords());
         json.put("totalAnswerWords", this.totalAnswerWords());
         json.put("lastMetaSn", this.lastUnitMetaSn);
-        if (this.imageTask != null) {
-            json.put("imageTask", new JSONObject(this.imageTask.toString()));
-        }
-
         GeneratingRecord record = this.getLastRecord();
         if (null != record) {
-            JSONObject recordJSON = ModelConfig.GENERATING_IMAGE_UNIT.equalsIgnoreCase(record.unit)
-                    ? record.toJSON() : record.toCompactJSON();
-            json.put("lastRecord", recordJSON);
+            json.put("lastRecord", record.toCompactJSON());
         }
         return json;
     }

@@ -261,20 +261,20 @@ public class AIGCCellet extends AbstractCellet {
 
     /** 图像任务在同一频道锁内检查取消状态并登记等待，避免中断先于等待登记。 */
     public ActionDialect transmit(TalkContext talkContext, ActionDialect dialect, long timeout, long sn,
-                                  cube.common.entity.AIGCChannel imageChannel) {
+                                  cube.service.aigc.unit.TextToImageUnitMeta imageMeta) {
         if (talkContext instanceof Relay.Context) {
             Relay.Context context = (Relay.Context) talkContext;
             return context.owner.transmit(context, dialect, timeout);
         }
         Responder responder = AIGCAction.SpecializedDetection.name.equals(dialect.getName())
-                || imageChannel != null
+                || imageMeta != null
                 || (AIGCAction.Multimodal.name.equals(dialect.getName()) && dialect.containsParam("streamDeadline"))
                 ? new Responder(sn, dialect, talkContext) : new Responder(sn, dialect);
-        if (imageChannel == null) {
+        if (imageMeta == null) {
             this.responderList.add(responder);
         } else {
-            synchronized (imageChannel) {
-                if (!imageChannel.hasActiveImageTask() || imageChannel.getLastUnitMetaSn() != sn) {
+            synchronized (imageMeta.getChannel()) {
+                if (!imageMeta.canAwaitResponse()) {
                     return new ActionDialect("interrupt");
                 }
                 this.responderList.add(responder);

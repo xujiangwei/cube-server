@@ -6,7 +6,6 @@
 
 package cube.dispatcher.aigc.handler;
 
-import cube.common.Packet;
 import cube.common.entity.TextToImageInput;
 import cube.common.state.AIGCStateCode;
 import cube.dispatcher.aigc.Manager;
@@ -64,12 +63,7 @@ public class TextToImage extends ContextHandler {
                 return;
             }
 
-            AIGCStateCode state = Manager.getInstance().refreshTextToImageFuture(future, caller.authToken.getCode());
-            if (state == AIGCStateCode.Ok) {
-                this.respondOk(response, future.toJSON(caller.authToken.getCode()));
-            } else {
-                this.respondAIGCError(response, state);
-            }
+            this.respondOk(response, future.toJSON(caller.authToken.getCode()));
             this.complete();
         }
 
@@ -98,32 +92,14 @@ public class TextToImage extends ContextHandler {
                 return;
             }
 
-            Packet reply = Manager.getInstance().submitTextToImage(caller.authToken.getCode(), channel, input);
-            if (null == reply) {
-                this.respondAIGCError(response, AIGCStateCode.Timeout);
-                this.complete();
-                return;
-            }
-            int code = Packet.extractCode(reply);
-            if (code != AIGCStateCode.Ok.code) {
-                this.respondAIGCError(response, AIGCStateCode.parse(code));
-                this.complete();
-                return;
-            }
-
-            Manager.TextToImageFuture future;
-            try {
-                future = Manager.getInstance().trackTextToImage(caller.authToken, channel, input, reply);
-            } catch (RuntimeException invalid) {
-                future = null;
-            }
+            Manager.TextToImageFuture future = Manager.getInstance().submitTextToImage(caller.authToken, channel, input);
             if (null == future) {
-                this.respondAIGCError(response, AIGCStateCode.DataStructureError);
+                this.respondAIGCError(response, AIGCStateCode.UnitNoReady);
                 this.complete();
                 return;
             }
 
-            this.respondOk(response, future.toJSON());
+            this.respondOk(response, future.toJSON(caller.authToken.getCode()));
             this.complete();
         }
     }

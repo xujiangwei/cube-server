@@ -112,7 +112,19 @@ public class Chat extends ContextHandler {
             }
 
             if (imageInput != null) {
-                respondAIGCReply(response, Manager.getInstance().submitTextToImage(token, channelCode, imageInput));
+                Manager.ContactToken caller = Manager.getInstance().getContactToken(token, this.getDevice(request));
+                if (caller == null) {
+                    this.respondAIGCError(response, AIGCStateCode.NoToken);
+                    this.complete();
+                    return;
+                }
+                Manager.TextToImageFuture future = Manager.getInstance()
+                        .submitTextToImage(caller.authToken, channelCode, imageInput);
+                if (future == null) {
+                    this.respondAIGCError(response, AIGCStateCode.UnitNoReady);
+                } else {
+                    this.respondOk(response, future.toJSON(caller.authToken.getCode()));
+                }
                 complete();
                 return;
             }

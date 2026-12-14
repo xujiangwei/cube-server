@@ -73,7 +73,7 @@
  * @apiVersion 1.0.0
  * 
  * @apiDescription 使用申请频道时返回的字符串频道码查询当前会话，填入查询参数 <code>cc</code>。
- *                 <p>读取 <code>processing</code> 判断是否仍有请求正在处理。文生图频道同时返回最近一次 <code>imageTask</code>，状态为 <code>queued</code>、<code>running</code>、<code>succeeded</code> 或 <code>failed</code>；存在 <code>lastRecord</code> 时可展示最近一次生成内容。HTTP 403 表示 Token 不属于频道，HTTP 404 表示频道不存在或已回收。</p>
+ *                 <p>读取 <code>processing</code> 判断是否仍有请求正在处理。文生图任务使用提交应答的 <code>sn</code> 调用 <code>GET /aigc/text2image/{token}?sn=...</code> 获取状态与图片结果。HTTP 403 表示 Token 不属于频道，HTTP 404 表示频道不存在或已回收。</p>
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/aigc/channel/{token}?cc=mnxRSaLdPuHEVaKA
@@ -113,14 +113,8 @@
  * @apiSuccess {Boolean} processing 是否正在处理请求。
  * @apiSuccess {Number} totalQueryWords 累计提问字数。
  * @apiSuccess {Number} totalAnswerWords 累计回答字数。
- * @apiSuccess {Number} lastMetaSn 最近一次请求的关联序号。
- * @apiSuccess {Object} [imageTask] 最近一次文生图任务；频道只保留最近一次任务状态。
- * @apiSuccess {Number} imageTask.sn 文生图任务序号，与对应 <code>lastRecord.sn</code> 关联。
- * @apiSuccess {String} imageTask.unit 图片生成模型名称。
- * @apiSuccess {String} imageTask.status <code>queued</code>、<code>running</code>、<code>succeeded</code> 或 <code>failed</code>。
- * @apiSuccess {Number} imageTask.stateCode AIGC 状态码。
+ * @apiSuccess {Number} lastMetaSn 最近一次处理的关联序号。文生图任务查询使用提交应答中的 <code>sn</code>。
  * @apiSuccess {Object} [lastRecord] 最近一次生成记录；尚无记录时不返回。
- *                 文生图成功结果从 <code>lastRecord.resultPayload.images[].fileLabel</code> 读取，图片下载地址使用返回的文件 URL。
  *
  */
 

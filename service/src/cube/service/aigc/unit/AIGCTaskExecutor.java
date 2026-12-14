@@ -9,6 +9,7 @@ package cube.service.aigc.unit;
 import cell.util.CachedQueueExecutor;
 import cell.util.log.Logger;
 import cube.aigc.SpecializedDetectionDefaults;
+import cube.common.entity.AIGCChannel;
 import cube.common.state.AIGCStateCode;
 
 import java.util.*;
@@ -256,6 +257,11 @@ public class AIGCTaskExecutor {
      */
     private final List<UnitMeta> runningMetas;
 
+    /** 仅登记尚未完成的文生图元任务，包含排队中的任务。 */
+    private final Map<Long, TextToImageUnitMeta> activeImageMetas = new ConcurrentHashMap<>();
+
+    private boolean imageTasksClosed;
+
     /**
      * 单元任务队列执行器：统一的「取队列 → 起任务 → 收尾」模板。
      */
@@ -393,6 +399,61 @@ public class AIGCTaskExecutor {
         return this.unitQueueExecutor.trySubmit(this.textToImageQueueMap, meta);
     }
 
+    /** 占用频道、发布元任务序号与登记活跃任务在同一频道锁内完成。 */
+    public AIGCStateCode registerTextToImage(TextToImageUnitMeta meta) {
+        AIGCChannel channel = meta.getChannel();
+        synchronized (channel) {
+            synchronized (this) {
+                if (this.imageTasksClosed) {
+                    return AIGCStateCode.UnitNoReady;
+                }
+                if (!channel.tryStartProcessing()) {
+                    return AIGCStateCode.Busy;
+                }
+                channel.setLastUnitMetaSn(meta.getSn());
+                channel.setActiveTimestamp(System.currentTimeMillis());
+                this.activeImageMetas.put(meta.getSn(), meta);
+            }
+        }
+        return AIGCStateCode.Ok;
+    }
+
+    public boolean hasActiveTextToImage(AIGCChannel channel) {
+        synchronized (channel) {
+            TextToImageUnitMeta meta = this.activeImageMetas.get(channel.getLastUnitMetaSn());
+            return meta != null && meta.getChannel() == channel;
+        }
+    }
+
+    public boolean isActiveTextToImage(TextToImageUnitMeta meta) {
+        return this.activeImageMetas.get(meta.getSn()) == meta;
+    }
+
+    /** 按对象身份及序号释放频道，旧任务不能清除后续任务的处理标志。 */
+    public boolean finishTextToImage(TextToImageUnitMeta meta) {
+        AIGCChannel channel = meta.getChannel();
+        synchronized (channel) {
+            boolean removed = this.activeImageMetas.remove(meta.getSn(), meta);
+            if (!removed || channel.getLastUnitMetaSn() != meta.getSn()) {
+                return false;
+            }
+            channel.setActiveTimestamp(System.currentTimeMillis());
+            channel.setProcessing(false);
+            return true;
+        }
+    }
+
+    public boolean cancelTextToImage(AIGCChannel channel) {
+        synchronized (channel) {
+            TextToImageUnitMeta meta = this.activeImageMetas.get(channel.getLastUnitMetaSn());
+            if (meta == null || meta.getChannel() != channel) {
+                return false;
+            }
+            meta.cancel(AIGCStateCode.Interrupted);
+            return true;
+        }
+    }
+
     /**
      * 提交文生文件任务（独占模式）。
      *
@@ -528,6 +589,18 @@ public class AIGCTaskExecutor {
      * 关闭线程池并释放排队中的排空标记。
      */
     public void shutdown() {
+        List<TextToImageUnitMeta> images;
+        synchronized (this) {
+            this.imageTasksClosed = true;
+            images = new ArrayList<>(this.activeImageMetas.values());
+        }
+        for (TextToImageUnitMeta meta : images) {
+            meta.cancel(AIGCStateCode.UnitNoReady);
+        }
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        for (TextToImageUnitMeta meta : images) {
+            meta.awaitCompletion(Math.max(0, deadline - System.nanoTime()));
+        }
         for (Runnable job : this.multimodalStreams.shutdownNow()) {
             ((MultimodalUnitMeta) job).reject(AIGCStateCode.UnitNoReady);
         }

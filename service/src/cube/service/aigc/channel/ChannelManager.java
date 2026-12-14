@@ -12,6 +12,7 @@ import cube.auth.AuthToken;
 import cube.common.Language;
 import cube.common.entity.AIGCChannel;
 import cube.service.aigc.AIGCCellet;
+import cube.service.aigc.unit.AIGCTaskExecutor;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -69,6 +70,8 @@ public class ChannelManager {
      */
     private final AIGCCellet cellet;
 
+    private final AIGCTaskExecutor taskExecutor;
+
     /**
      * 访问令牌解析器：把令牌码解析为 {@link AuthToken}，解析失败返回 {@code null}。
      */
@@ -80,8 +83,10 @@ public class ChannelManager {
      * @param cellet        单元容器，用于中断频道上的执行中任务。
      * @param tokenResolver 访问令牌解析器。
      */
-    public ChannelManager(AIGCCellet cellet, Function<String, AuthToken> tokenResolver) {
+    public ChannelManager(AIGCCellet cellet, Function<String, AuthToken> tokenResolver,
+                          AIGCTaskExecutor taskExecutor) {
         this.cellet = cellet;
+        this.taskExecutor = taskExecutor;
         this.tokenResolver = tokenResolver;
         this.channelMap = new ConcurrentHashMap<>();
         this.channelTokenMap = new ConcurrentHashMap<>();
@@ -247,8 +252,8 @@ public class ChannelManager {
         synchronized (channel) {
             if (channel.isProcessing()) {
                 long sn = channel.getLastUnitMetaSn();
-                if (channel.hasActiveImageTask()) {
-                    channel.finishImageTask(sn, cube.common.state.AIGCStateCode.Interrupted, null);
+                if (this.taskExecutor.cancelTextToImage(channel)) {
+                    return channel;
                 }
                 this.cellet.interrupt(sn);
             }
@@ -285,19 +290,21 @@ public class ChannelManager {
         while (iter.hasNext()) {
             AIGCChannel channel = iter.next();
             synchronized (channel) {
-                if (!channel.hasActiveImageTask() && now - channel.getProcessingTimestamp() >= PROCESSING_RESET_PERIOD) {
+                if (this.taskExecutor.hasActiveTextToImage(channel)) {
+                    continue;
+                }
+                if (now - channel.getProcessingTimestamp() >= PROCESSING_RESET_PERIOD) {
                     // 重置状态
                     channel.setProcessing(false);
                 }
-            }
+                if (now - channel.getActiveTimestamp() >= CHANNEL_TIMEOUT) {
+                    iter.remove();
 
-            if (now - channel.getActiveTimestamp() >= CHANNEL_TIMEOUT) {
-                iter.remove();
-
-                // 同步清理凭证索引。仅当索引仍指向本频道时才删除，
-                // 避免误删同一凭证下后创建的频道映射。
-                if (null != channel.getAuthToken()) {
-                    this.channelTokenMap.remove(channel.getAuthToken().getCode(), channel.getCode());
+                    // 同步清理凭证索引。仅当索引仍指向本频道时才删除，
+                    // 避免误删同一凭证下后创建的频道映射。
+                    if (null != channel.getAuthToken()) {
+                        this.channelTokenMap.remove(channel.getAuthToken().getCode(), channel.getCode());
+                    }
                 }
             }
         }

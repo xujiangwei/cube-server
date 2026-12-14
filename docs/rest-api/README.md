@@ -63,24 +63,49 @@ curl -sS -X POST "$BASE/aigc/text2image/$TOKEN" \
   }'
 ```
 
-成功受理返回 HTTP 200，应答为 `{"sn":...,"state":7,"timestamp":...}`。`state=7` 表示正在处理，保存 `sn` 后每隔数秒查询。
+提交成功返回 HTTP 200，应答包含 `sn`、`state` 和 `timestamp`。初始应答如下，`state=7` 表示正在处理，保存 `sn` 后每隔数秒查询。快速完成或失败的任务可能在提交应答中返回终态，成功时同时返回 `result`。
+
+```json
+{
+  "sn": 1884444000000000001,
+  "state": 7,
+  "timestamp": 1797134401000
+}
+```
 
 ```bash
 SN='<sn from execute response>'
 curl -sS "$BASE/aigc/text2image/$TOKEN?sn=$SN"
 ```
 
-查询应答同样包含 `sn`、`state` 和 `timestamp`。`state=7`（正在处理）或 `8`（正在推理）时继续等待。`state=0` 时在 `result` 中读取生成结果，其他值按接口的状态码说明处理。
+查询应答同样包含 `sn`、`state` 和 `timestamp`。`state=7`（正在处理）时继续等待。`state=0` 时在 `result` 中读取生成结果，其他值按接口的状态码说明处理。
 
-`result.images[]` 给出每张图片的实际 `width`、`height`、`seed` 和 `fileLabel`。文件标签中的 `fileURL` 或 `fileSecureURL` 可直接下载图片，服务端也支持 `/filestorage/file/?token=<Token>&fc=<fileCode>`。`result.parameters` 保存本次实际生效的生成参数。
+`result` 包含 `sn`、`content`、`answer`、`unit`、`images`、`parameters` 和 `timestamp`。其中 `result.sn` 为生成记录序号，顶层 `sn` 为查询任务使用的操作序号。`result.images[]` 给出每张图片的实际 `width`、`height`、`seed` 和 `fileLabel`。文件标签中的 `fileURL` 或 `fileSecureURL` 可直接下载图片。`result.parameters` 保存本次实际生效的全部生成参数。
 
-每次任务使用独立的 `sn`，同一频道开始后续任务后仍可用此前的 `sn` 查询对应结果。任务完成后，多次查询返回相同的生成内容，文件地址使用当前查询者的有效令牌。查询者必须与提交者属于同一域、同一用户。同一时间一个频道只处理一个任务，重复提交返回 HTTP 429。
+也可使用文件码下载，`FILE_CODE` 填写 `result.images[].fileLabel.fileCode`。
 
-任务自受理起可查询一小时，请在有效期内获取结果并保存需要的图片。服务重启可能使任务查询失效。尚未查询到最终结果时，频道失效也可能导致查询返回 HTTP 404。
+```bash
+FILE_CODE='<fileCode from result.images[0].fileLabel>'
+curl -L "$BASE/filestorage/file/?token=$TOKEN&fc=$FILE_CODE&type=png" -o generated.png
+```
+
+每次任务使用独立的 `sn`，同一频道开始后续任务后仍可用此前的 `sn` 查询对应结果。任务完成后，多次查询返回相同的生成内容，文件地址使用当前查询者的有效令牌。查询者必须与提交者属于同一域、同一用户。同一时间一个频道只处理一个任务，频道正忙时应答或查询的 `state=26`，稍后重新提交。
+
+```json
+{
+  "sn": 1884444000000000004,
+  "state": 26,
+  "timestamp": 1797134402000
+}
+```
+
+任务自创建起可查询一小时，请在有效期内获取结果并保存需要的图片。服务重启可能使任务查询失效。通过 `POST /aigc/chat/{token}` 并指定 `unit=GeneratingImage` 提交的任务，也使用上述查询接口和返回格式。
 
 完整的受理和生成成功 JSON 示例见 [文本推理生成图片（执行）](output/index.html#api-Natural_Language_Processing-文本推理生成图片（执行）)与 [文本推理生成图片（查询）](output/index.html#api-Natural_Language_Processing-文本推理生成图片（查询）)。
 
-HTTP 错误按以下规则处理。400 表示参数或图片选项非法，401 表示 Token 缺失、无效或过期，403 表示 Token 不属于频道或任务、缺少查询序号或序号格式错误，404 表示频道或任务不存在，429 表示频道正忙，502 表示服务返回的数据无效，503 表示图片生成服务暂不可用，504 表示提交或查询超时。生成执行失败通过 HTTP 200 内的非零终态 `state` 返回，查询发生 503、504 时可以稍后重试。错误 JSON 的 `error.code` 给出 AIGC 状态码。宽高必须是 16 的倍数，seed 必须为 `0..4294967295` 的整数，像素总量和其他取值限制以服务提供方公布的范围为准。
+提交接口的 HTTP 400 表示请求参数或图片选项非法，401 表示 Token 缺失、无效或过期，404 表示频道路由已失效，503 表示提交时服务暂不可用。查询接口的 HTTP 403 表示任务属于其他用户或域、缺少查询序号或序号格式错误，404 表示任务不存在或已过期。HTTP 错误体中存在 `error.code` 时，该字段为 AIGC 状态码。
+
+HTTP 200 时按 `state` 判断生成结果。提交后的参数校验、频道归属及生成错误均通过任务状态返回，常见值包括 `1`（参数不受支持）、`3`（频道不存在）、`21`（提交者不属于频道）、`22`（提交令牌无效）、`26`（频道正忙）、`30`（服务暂不可用）、`35`（处理超时）。宽高必须是 16 的倍数，seed 必须为 `0..4294967295` 的整数，像素总量和其他取值限制以服务提供方公布的范围为准。
 
 每个接口在「请求示例」的第一项提供一个完整的示例 URL。HTTP 方法见条目标题。将 URL 中的 `{token}`、`{runId}` 等占位符替换为实际值。路径、查询、请求体和请求头参数分别说明。根据能力选择对应的 JSON 示例，保留该场景所需的字段。GET 查询使用 URL 参数，上传文件使用原始字节。长报告和量表的响应示例保留代表性条目，实际界面应遍历全部返回数据。
 

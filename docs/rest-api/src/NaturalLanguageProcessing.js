@@ -177,7 +177,8 @@
  * 
  * @apiDescription 向指定大模型传送待推理内容或提示词。模型返回应答信息。
  *                 <p>也可使用预先提供的附件数据进行推理和内容生成：附件数据可以是文本原文或者文件，使用文件时先使用上传文件接口将文件上传，再将文件对象填写到 <code>records</code> 参数里。具体用法见下方「请求示例3」。</p>
- *                 <p>当 <code>unit=GeneratingImage</code> 时，接口转为异步图片生成提交，HTTP 200 代表任务已受理。响应包含 <code>lastMetaSn</code> 和 <code>imageTask</code>，继续使用频道查询接口轮询。独立的图片生成请使用「文本推理生成图片（执行）」与「文本推理生成图片（查询）」两个接口，按操作序号查询任务与结果。</p>
+ *                 <p>当 <code>unit=GeneratingImage</code> 且 <code>pattern=chat</code>（默认值）时，提交异步图片生成任务。创建频道时指定 <code>unit=GeneratingImage</code>。HTTP 200 返回 <code>sn</code>、<code>state</code> 和 <code>timestamp</code>，保存操作序号并调用 <code>GET /aigc/text2image/{token}?sn=...</code> 查询状态与图片结果。初始 <code>state=7</code>，成功为 <code>0</code>，其他终态表示失败。快速完成或失败的任务可能直接返回终态，成功时同时返回 <code>result</code>。</p>
+ *                 <p>文生图任务自创建起可查询一小时。查询者须与提交者属于同一域、同一用户。生成参数、结果字段和错误状态见「文本推理生成图片（执行）」与「文本推理生成图片（查询）」。</p>
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/aigc/chat/{token}
@@ -229,7 +230,7 @@
  *
  * @apiParam {String} token 授权令牌。
  *
- * @apiBody {String} channel 频道码，用于提交对话和查询异步结果。也可使用参数名 <code>code</code>。
+ * @apiBody {String} channel 提交对话的频道码。也可使用参数名 <code>code</code>。
  * @apiBody {String} content 发送给模型的对话内容。内容长度受限于所选择模型的限制，不同模型可接收的内容长度不同。长度超限时返回错误。
  * @apiBody {String} [unit] 模型名称，支持 <code>Baize</code>、<code>Baize2</code> 和异步文生图模型 <code>GeneratingImage</code>，默认为 <code>Baize</code>。
  * @apiBody {Object} [option] 可选参数。指定模型的工作参数；<code>GeneratingImage</code> 只接受 width、height、numInferenceSteps 和 seed。
@@ -253,17 +254,13 @@
  *
  * @apiUse GenerativeRecordAsAttachment
  *
- * @apiSuccess {Number} sn 本次对话的序列号。
- * @apiSuccess {Number} lastMetaSn 异步文生图最近一次任务序号。
- * @apiSuccess {Object} [imageTask] unit=GeneratingImage 时的任务状态；状态为 queued、running、succeeded 或 failed。
- * @apiSuccess {Number} imageTask.sn 文生图任务序号。
- * @apiSuccess {String} imageTask.unit 图片生成模型名称。
- * @apiSuccess {String} imageTask.status 文生图任务状态。
- * @apiSuccess {Number} imageTask.stateCode AIGC 状态码。
+ * @apiSuccess {Number} sn 本次对话的序列号。文生图应答中为任务操作序号，用于查询状态与结果。
+ * @apiSuccess {Number} [state] 文生图任务的当前状态，初始为 <code>7</code>，成功为 <code>0</code>，频道正忙为 <code>26</code>。其余状态见文生图查询接口。
+ * @apiSuccess {Object} [result] 文生图任务已成功时的完整结果，结构与文生图查询接口一致。
  * @apiSuccess {String} participant 回复对话的模型名。
  * @apiSuccess {String} content 回复的对话内容。
  * @apiSuccess {String} thought 模型的思维内容。
- * @apiSuccess {Number} timestamp 回复对话的时间戳。
+ * @apiSuccess {Number} timestamp 回复对话的时间戳。文生图应答中为任务创建时间，Unix 毫秒时间戳。
  * @apiSuccess {String} pattern 模型的工作模式。
  * @apiSuccess {Object} context 回复的上下文数据。
  * @apiSuccess {Number} context.id 上下文数据的 ID 。
@@ -423,11 +420,19 @@
  *         "timestamp": 1711603258881
  *     }
  * 
- * @apiError 400 请求处理失败。
+ * @apiSuccessExample {json} GeneratingImage 提交应答（HTTP 200）
+ *     {
+ *         "sn": 1884444000000000001,
+ *         "state": 7,
+ *         "timestamp": 1797134401000
+ *     }
+ *
+ * @apiError 400 请求处理失败，或文生图请求参数非法。
  * @apiError 401 Token 无效。
- * @apiError 403 参数格式错误。
- * @apiError 404 必填参数错误。
- * @apiError 406 生成服务繁忙，请稍后重试。
+ * @apiError 403 文本请求参数格式错误。
+ * @apiError 404 必填参数错误，或文生图频道路由已失效。
+ * @apiError 406 文本生成服务繁忙，请稍后重试。
+ * @apiError 503 文生图服务暂不可用，可稍后重试。
  *
  */
 

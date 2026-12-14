@@ -239,7 +239,7 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
         this.specializedDetections = new SpecializedDetectionScheduler(this);
         this.completions = new ChatCompletionService(this, cellet);
         // 频道创建需要把令牌码解析为访问令牌，这里注入解析器，避免频道管理器反向依赖服务
-        this.channelManager = new ChannelManager(cellet, this::getToken);
+        this.channelManager = new ChannelManager(cellet, this::getToken, this.taskExecutor);
         this.waitingVoiceStreamSinks = new ConcurrentHashMap<>();
         this.speechModuleListeners = new CopyOnWriteArrayList<>();
         this.tokenizer = new Tokenizer();
@@ -751,6 +751,10 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
      */
     public ExecutorService getExecutor() {
         return this.taskExecutor.getExecutor();
+    }
+
+    public AIGCTaskExecutor getTaskExecutor() {
+        return this.taskExecutor;
     }
 
     /**
@@ -2517,7 +2521,7 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
     }
 
     /**
-     * 提交文生图任务，返回可供 REST 层保留的明确受理状态。
+     * 提交文生图任务，完成结果和执行错误通过监听器返回。
      */
     public AIGCStateCode submitTextToImage(UsageContext accounting, AIGCChannel channel,
                                            TextToImageInput input, TextToImageListener listener) {
@@ -2538,8 +2542,9 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
             return AIGCStateCode.UnitNoReady;
         }
         TextToImageUnitMeta meta = new TextToImageUnitMeta(this, unit, channel, input, listener);
-        if (!channel.beginImageTask(meta.getSn(), input.unit)) {
-            return AIGCStateCode.Busy;
+        AIGCStateCode admission = this.taskExecutor.registerTextToImage(meta);
+        if (admission != AIGCStateCode.Ok) {
+            return admission;
         }
         meta.usageContext = accounting;
         try {

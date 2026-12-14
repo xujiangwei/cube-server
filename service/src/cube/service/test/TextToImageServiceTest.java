@@ -47,12 +47,16 @@ public final class TextToImageServiceTest {
         testInput();
         testFileTokens();
         testResultsAndFailures();
+        testUnitBusyReply();
         testQueueAndCancellation();
+        testCancellationBeforeResponderRegistration();
         testMultipleUnits();
         testQueueRejection();
+        testTaskQueueRejection();
         testChannelCreation();
         testTaskRepliesAndOwnership();
-        testTaskSpecificQueries();
+        testConsecutiveReplies();
+        testShutdown();
         testGenerateImageEntryPoints();
         System.out.println("TextToImageServiceTest: " + assertions + " assertions passed");
     }
@@ -122,11 +126,11 @@ public final class TextToImageServiceTest {
             TextToImageUnitMeta success = f.meta(channel, new TextToImageInput(new JSONObject()
                     .put("content", "success").put("option", options)), null);
             success.process();
-            terminal(channel, AIGCStateCode.Ok);
+            terminal(f, channel, AIGCStateCode.Ok);
             Packet sent = new Packet(f.cellet.requests.get(0));
             check(sent.sn == success.getSn() && sent.data.getJSONObject("option").getLong("seed") == 4294967295L,
                     "task SN and full options reach Python");
-            GeneratingRecord record = channel.getLastRecord();
+            GeneratingRecord record = f.listeners.get(channel).record;
             check(record.sn == success.getSn() && record.answer.equals("generated") && record.thought.equals("thought"),
                     "answer and task correlation retained");
             check(record.answerFileLabels.size() == 2 && record.resultPayload.getBoolean("dummy"), "all nested images retained");
@@ -145,9 +149,11 @@ public final class TextToImageServiceTest {
             check(image.getJSONObject("fileLabel").getString("fileURL")
                     .equals("http://files/file/?token=owner&fc=image-0&type=png"), "nested label uses channel token");
 
-            String[] modes = {"python-error", "timeout", "interrupt", "thread-interrupt", "exception",
+            String[] modes = {"python-error", "python-busy", "python-file-error", "inferencing",
+                    "timeout", "interrupt", "thread-interrupt", "exception",
                     "missing-result", "flat-result", "bad-file", "bad-seed", "wrong-sn", "wrong-name", "bad-packet"};
-            AIGCStateCode[] states = {AIGCStateCode.InvalidParameter, AIGCStateCode.Timeout, AIGCStateCode.Interrupted,
+            AIGCStateCode[] states = {AIGCStateCode.InvalidParameter, AIGCStateCode.Busy,
+                    AIGCStateCode.FileError, AIGCStateCode.DataStructureError, AIGCStateCode.Timeout, AIGCStateCode.Interrupted,
                     AIGCStateCode.Interrupted, AIGCStateCode.UnitError, AIGCStateCode.DataStructureError,
                     AIGCStateCode.DataStructureError, AIGCStateCode.DataStructureError, AIGCStateCode.DataStructureError,
                     AIGCStateCode.DataStructureError, AIGCStateCode.DataStructureError, AIGCStateCode.DataStructureError};
@@ -157,17 +163,17 @@ public final class TextToImageServiceTest {
                 TextToImageUnitMeta meta = f.meta(channel, input(modes[i]), listener);
                 meta.process();
                 Thread.interrupted();
-                terminal(channel, states[i]);
+                terminal(f, channel, states[i]);
                 check(listener.failed.get() == 1 && listener.completed.get() == 0, "failure listener once for " + modes[i]);
-                check(channel.getLastRecord().sn == success.getSn(), "failed task does not replace previous successful record");
+                check(channel.getLastRecord() == null, "image results are returned only through listener");
                 meta.onRejected();
                 check(listener.failed.get() == 1, "duplicate rejection does not notify twice");
             }
             f.cellet.mode = "success";
             TextToImageUnitMeta next = f.meta(channel, input("after failures"), null);
             next.process();
-            terminal(channel, AIGCStateCode.Ok);
-            check(channel.getLastRecord().sn == next.getSn(), "channel reusable after every failure");
+            terminal(f, channel, AIGCStateCode.Ok);
+            check(f.listeners.get(channel).record.sn == next.getSn(), "channel reusable after every failure");
             JSONObject counts = f.service.storage.accounting.ledger.transaction(c -> UsageLedger.one(c,
                     "SELECT SUM(CASE WHEN status='succeeded' THEN 1 ELSE 0 END) AS succeeded, "
                             + "SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed FROM aigc_ai_usage_call"));
@@ -184,9 +190,9 @@ public final class TextToImageServiceTest {
             AIGCChannel first = f.channel("running"), queued = f.channel("queued");
             check(f.submit(first, "first") == AIGCStateCode.Ok, "first task accepted");
             until(() -> f.cellet.requests.size() == 1, "first reaches actual responder");
-            check(task(first).getString("status").equals("running"), "running published before Python call");
+            check(f.service.queue.hasActiveTextToImage(first), "running task indexed before unit call");
             check(f.submit(queued, "queued") == AIGCStateCode.Ok, "busy unit admits queue");
-            check(task(queued).getString("status").equals("queued") && queued.getLastUnitMetaSn() > 0,
+            check(f.service.queue.hasActiveTextToImage(queued) && queued.getLastUnitMetaSn() > 0,
                     "queue publishes SN before execution");
             ExecutorService submitters = Executors.newFixedThreadPool(8);
             try {
@@ -199,9 +205,12 @@ public final class TextToImageServiceTest {
             }
             f.channels.onTick(System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(6));
             check(first.isProcessing() && queued.isProcessing(), "five-minute maintenance retains running and queued tasks");
+            f.channels.onTick(System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(31));
+            check(f.channels.get(first.getCode()) == first && f.channels.get(queued.getCode()) == queued,
+                    "idle maintenance retains active channels beyond thirty minutes");
             long oldSn = queued.getLastUnitMetaSn();
             f.channels.stopProcessing(queued.getCode());
-            terminal(queued, AIGCStateCode.Interrupted);
+            terminal(f, queued, AIGCStateCode.Interrupted);
             check(f.submit(queued, "replacement") == AIGCStateCode.Ok, "canceled queued channel immediately reusable");
             long newSn = queued.getLastUnitMetaSn();
             check(oldSn != newSn, "replacement has its own SN");
@@ -210,7 +219,8 @@ public final class TextToImageServiceTest {
             check(new Packet(f.cellet.requests.get(1)).sn == newSn, "canceled queue entry never sent");
             f.cellet.respond(1);
             until(() -> !queued.isProcessing(), "replacement completes");
-            check(queued.getLastRecord().sn == newSn, "old queued task cannot overwrite replacement");
+            terminal(f, queued, AIGCStateCode.Ok);
+            check(f.listeners.get(queued).record.sn == newSn, "old queued task cannot overwrite replacement");
 
             AIGCChannel stale = f.channel("stale");
             Listener listener = new Listener();
@@ -220,14 +230,17 @@ public final class TextToImageServiceTest {
                 Future<?> pending = runner.submit(old::process);
                 until(() -> f.cellet.requests.size() == 3, "old task waiting");
                 f.channels.stopProcessing(stale.getCode());
-                terminal(stale, AIGCStateCode.Interrupted);
-                check(stale.beginImageTask(777L, "GeneratingImage"), "new task can occupy canceled channel");
                 pending.get(3, TimeUnit.SECONDS);
-                check(task(stale).getLong("sn") == 777L && stale.isProcessing(), "late old completion cannot release new task");
+                terminal(f, stale, AIGCStateCode.Interrupted);
+                TextToImageUnitMeta replacement = f.meta(stale, input("replacement"), null);
+                old.onRejected();
+                check(stale.getLastUnitMetaSn() == replacement.getSn() && stale.isProcessing(),
+                        "late old completion cannot release new task");
                 check(listener.failed.get() == 1, "interrupted running task notifies legacy listener");
                 f.cellet.respond(2);
-                check(task(stale).getLong("sn") == 777L && stale.isProcessing(), "late Python reply cannot change new task");
-                stale.finishImageTask(777L, AIGCStateCode.Interrupted, null);
+                check(stale.getLastUnitMetaSn() == replacement.getSn() && stale.isProcessing(),
+                        "late unit reply cannot change new task");
+                replacement.cancel(AIGCStateCode.Interrupted);
             } finally {
                 runner.shutdownNow();
             }
@@ -238,6 +251,38 @@ public final class TextToImageServiceTest {
             beforeRegistration.process();
             check(canceled.failed.get() == 1 && f.cellet.requests.size() == 3,
                     "cancel before responder registration skips Python and notifies listener");
+        }
+    }
+
+    private static void testCancellationBeforeResponderRegistration() throws Exception {
+        try (Fixture f = new Fixture()) {
+            f.cellet.mode = "before-responder";
+            AIGCChannel channel = f.channel("cancel-before-responder");
+            Listener listener = new Listener();
+            TextToImageUnitMeta meta = f.meta(channel, input("cancel running task"), listener);
+            ExecutorService runner = Executors.newSingleThreadExecutor();
+            try {
+                Future<?> pending = runner.submit(meta::process);
+                check(f.cellet.beforeResponder.await(3, TimeUnit.SECONDS), "running task reaches responder registration boundary");
+                f.channels.stopProcessing(channel.getCode());
+                check(channel.isProcessing() && f.service.queue.hasActiveTextToImage(channel),
+                        "running cancellation retains channel until execution unwinds");
+                f.cellet.allowResponder.countDown();
+                pending.get(3, TimeUnit.SECONDS);
+                terminal(f, channel, AIGCStateCode.Interrupted);
+                check(f.cellet.requests.isEmpty(), "cancellation before registration sends no unit request");
+                Collection<?> responders = (Collection<?>) field(AIGCCellet.class, "responderList").get(f.cellet);
+                check(responders.isEmpty(), "cancellation leaves no registered response wait");
+                check(!runner.submit(() -> Thread.currentThread().isInterrupted()).get(3, TimeUnit.SECONDS),
+                        "cancellation clears worker interruption after cleanup");
+                f.cellet.mode = "success";
+                check(f.submit(channel, "after cancellation") == AIGCStateCode.Ok, "canceled running channel accepts next task");
+                until(() -> f.listeners.get(channel).completed.get() == 1, "next task completes after running cancellation");
+                check(listener.failed.get() == 1 && listener.completed.get() == 0, "canceled listener receives one failure");
+            } finally {
+                f.cellet.allowResponder.countDown();
+                runner.shutdownNow();
+            }
         }
     }
 
@@ -273,17 +318,41 @@ public final class TextToImageServiceTest {
                 check(f.submit(second, "second") == AIGCStateCode.Ok, "concurrent entry joins pending drain");
                 rejected.release.countDown();
                 check(pending.get(3, TimeUnit.SECONDS) == AIGCStateCode.UnitNoReady, "starter receives queue rejection");
-                terminal(first, AIGCStateCode.UnitNoReady);
-                terminal(second, AIGCStateCode.UnitNoReady);
+                terminal(f, first, AIGCStateCode.UnitNoReady);
+                terminal(f, second, AIGCStateCode.UnitNoReady);
                 check(f.unit("GeneratingImage").toJSON().getInt("runningCounter") == 0, "rejection releases unit");
                 pool.set(queue, Executors.newSingleThreadExecutor());
                 check(f.submit(first, "retry") == AIGCStateCode.Ok, "rejected channel accepts retry");
                 until(() -> !first.isProcessing(), "retry completes through restarted drain");
-                terminal(first, AIGCStateCode.Ok);
+                terminal(f, first, AIGCStateCode.Ok);
             } finally {
                 rejected.release.countDown();
                 caller.shutdownNow();
             }
+        }
+    }
+
+    private static void testTaskQueueRejection() throws Exception {
+        try (Fixture f = new Fixture()) {
+            UnitQueueExecutor queue = f.service.queue.getUnitQueueExecutor();
+            Field pool = field(UnitQueueExecutor.class, "unitExecutor");
+            ((ExecutorService) pool.get(queue)).shutdown();
+            RejectingExecutor rejected = new RejectingExecutor();
+            rejected.release.countDown();
+            pool.set(queue, rejected);
+            AIGCChannel channel = f.channel("task-rejected");
+            Packet response = f.runTask(AIGCAction.TextToImage, "owner", new JSONObject()
+                    .put("channel", channel.getCode()).put("content", "rejected"));
+            check(Packet.extractCode(response) == AIGCStateCode.UnitNoReady.code,
+                    "service task reports queue rejection with its operation SN");
+            check(f.cellet.replies.size() == 1, "rejection callback and admission failure send one reply");
+            check(!channel.isProcessing() && !f.service.queue.hasActiveTextToImage(channel),
+                    "rejected service task releases channel and active index");
+            pool.set(queue, Executors.newSingleThreadExecutor());
+            Packet retry = f.runTask(AIGCAction.TextToImage, "owner", new JSONObject()
+                    .put("channel", channel.getCode()).put("content", "retry"));
+            check(Packet.extractCode(retry) == 0 && f.cellet.replies.size() == 2,
+                    "service task accepts one successful retry after rejection");
         }
     }
 
@@ -333,78 +402,111 @@ public final class TextToImageServiceTest {
             check(f.runTask(AIGCAction.TextToImage, "owner", new JSONObject().put("channel", "owned").put("content", "p")
                     .put("option", new JSONObject().put("seed", -1))).data.getInt("code") == AIGCStateCode.InvalidParameter.code,
                     "service validates raw options");
-            Packet admission = f.runTask(AIGCAction.Chat, "owner", new JSONObject().put("channel", "owned")
+            for (Object invalid : new Object[]{"123", 1.0, 0L, -1L, JSONObject.NULL}) {
+                check(Packet.extractCode(f.runTask(AIGCAction.TextToImage, "owner", new JSONObject()
+                        .put("channel", "owned").put("content", "p").put("sn", invalid)))
+                        == AIGCStateCode.InvalidParameter.code, "operation SN strictly validated");
+            }
+            ActionDialect chat = f.dispatch(AIGCAction.Chat, "owner", new JSONObject().put("channel", "owned")
                     .put("unit", "GeneratingImage").put("content", "prompt")
                     .put("option", new JSONObject().put("seed", 4294967295L)));
-            JSONObject data = Packet.extractDataPayload(admission);
-            check(admission.data.getInt("code") == 0 && data.getBoolean("processing") && data.getLong("lastMetaSn") > 0
-                    && data.getJSONObject("imageTask").getString("status").equals("queued"), "chat routes image before text options");
-            check(!data.has("authToken") && !data.has("lastRecord"), "admission returns task snapshot");
             until(() -> f.cellet.requests.size() == 1, "chat dispatched image");
-            check(f.runTask(AIGCAction.TextToImage, "owner", new JSONObject().put("channel", "owned").put("content", "p"))
-                    .data.getInt("code") == AIGCStateCode.Busy.code, "busy admission explicit");
-            check(f.runTask(AIGCAction.StopChannel, "other", new JSONObject().put("code", "owned"))
-                    .data.getInt("code") == AIGCStateCode.InconsistentToken.code && channel.isProcessing(), "other user cannot interrupt");
+            check(f.replyFor(chat) == null, "service waits for listener before replying");
+            check(new Packet(f.cellet.requests.get(0)).data.getJSONObject("option").getLong("seed") == 4294967295L,
+                    "chat routes image before text option conversion");
+            check(Packet.extractCode(f.runTask(AIGCAction.TextToImage, "owner",
+                    new JSONObject().put("channel", "owned").put("content", "p"))) == AIGCStateCode.Busy.code,
+                    "busy submission returns error with operation SN");
+            check(Packet.extractCode(f.runTask(AIGCAction.StopChannel, "other", new JSONObject().put("code", "owned")))
+                    == AIGCStateCode.InconsistentToken.code && channel.isProcessing(), "other user cannot interrupt");
             f.cellet.respond(0);
-            until(() -> !channel.isProcessing(), "task finishes after admission");
-            JSONObject polled = Packet.extractDataPayload(f.runTask(AIGCAction.GetChannelInfo, "owner", new JSONObject().put("code", "owned")));
-            check(polled.getJSONObject("lastRecord").getLong("sn") == data.getLong("lastMetaSn") && !polled.has("authToken"),
-                    "owner polls full record with matching submission SN");
-            check(polled.getJSONObject("lastRecord").getString("query").equals("prompt"),
-                    "image channel polling retains complete generation record");
-            check(f.cellet.replies.size() == 16, "completion sends no second HTTP admission response");
+            until(() -> f.replyFor(chat) != null, "completion replies to original dispatcher request");
+            Packet completed = f.replyFor(chat);
+            JSONObject data = Packet.extractDataPayload(completed);
+            check(Packet.extractCode(completed) == 0 && data.getLong("sn") == new Packet(chat).sn,
+                    "listener preserves operation SN in envelope and payload");
+            JSONObject record = data.getJSONObject("result");
+            check(record.getLong("sn") == channel.getLastUnitMetaSn() && record.getLong("sn") != data.getLong("sn")
+                    && record.getJSONObject("resultPayload").getJSONArray("images").length() == 2,
+                    "record SN is independent and full image result returned");
+            JSONObject polled = Packet.extractDataPayload(f.runTask(AIGCAction.GetChannelInfo, "owner",
+                    new JSONObject().put("code", "owned")));
+            check(!polled.has("imageTask") && !polled.has("lastRecord") && !polled.has("authToken"),
+                    "channel query retains no image task or result data");
+            int count = f.cellet.replies.size();
+            f.cellet.respond(0);
+            Thread.sleep(30);
+            check(f.cellet.replies.size() == count, "duplicate unit response sends no second reply");
+
         }
     }
 
-    private static void testTaskSpecificQueries() throws Exception {
+    private static void testUnitBusyReply() throws Exception {
+        try (Fixture f = new Fixture()) {
+            AIGCChannel channel = f.channel("unit-busy");
+            for (AIGCAction action : new AIGCAction[]{AIGCAction.TextToImage, AIGCAction.Chat}) {
+                f.cellet.mode = "python-busy";
+                Packet busy = f.runTask(action, "owner", new JSONObject().put("channel", channel.getCode())
+                        .put("unit", "GeneratingImage").put("content", "busy"));
+                check(Packet.extractCode(busy) == AIGCStateCode.Busy.code,
+                        "unit busy response becomes terminal Busy for " + action);
+                check(!channel.isProcessing() && !f.service.queue.hasActiveTextToImage(channel),
+                        "unit busy response releases channel and active task");
+                int replies = f.cellet.replies.size();
+                f.cellet.respond(f.cellet.requests.size() - 1);
+                check(f.cellet.replies.size() == replies, "duplicate unit busy response does not send another reply");
+                f.cellet.mode = "success";
+                Packet retry = f.runTask(action, "owner", new JSONObject().put("channel", channel.getCode())
+                        .put("unit", "GeneratingImage").put("content", "retry"));
+                check(Packet.extractCode(retry) == AIGCStateCode.Ok.code,
+                        "channel accepts another task after unit busy response");
+            }
+        }
+    }
+
+    private static void testConsecutiveReplies() throws Exception {
         try (Fixture f = new Fixture()) {
             f.cellet.mode = "hold";
             AIGCChannel channel = f.channel("consecutive");
-            check(f.submit(channel, "first") == AIGCStateCode.Ok, "first task admitted");
+            ActionDialect first = f.dispatch(AIGCAction.TextToImage, "owner", new JSONObject()
+                    .put("channel", channel.getCode()).put("content", "first"));
             until(() -> f.cellet.requests.size() == 1, "first task dispatched");
-            long firstSn = channel.getLastUnitMetaSn();
             f.cellet.respond(0);
-            until(() -> !channel.isProcessing(), "first task finished before querying");
-            check(f.submit(channel, "second") == AIGCStateCode.Ok, "second task admitted before first query");
+            until(() -> f.replyFor(first) != null, "first reply received");
+            ActionDialect second = f.dispatch(AIGCAction.TextToImage, "owner", new JSONObject()
+                    .put("channel", channel.getCode()).put("content", "second"));
             until(() -> f.cellet.requests.size() == 2, "second task dispatched");
-            long secondSn = channel.getLastUnitMetaSn();
-            JSONObject firstQuery = new JSONObject().put("code", channel.getCode()).put("imageTaskSn", firstSn);
-            JSONObject first = Packet.extractDataPayload(f.runTask(AIGCAction.GetChannelInfo, "owner", firstQuery));
-            check(first.getJSONObject("imageTask").getLong("sn") == firstSn
-                    && first.getJSONObject("imageTask").getInt("stateCode") == 0
-                    && first.getJSONObject("lastRecord").getString("query").equals("first"),
-                    "previous success is queryable while next task runs");
-            first.getJSONObject("imageTask").put("stateCode", 99);
-            check(channel.toImageTaskInfo(firstSn).getJSONObject("imageTask").getInt("stateCode") == 0,
-                    "query status is a detached snapshot");
-            for (String token : new String[]{"other", "foreign-domain"}) {
-                check(Packet.extractCode(f.runTask(AIGCAction.GetChannelInfo, token, firstQuery))
-                        == AIGCStateCode.InconsistentToken.code, "task-specific query checks " + token);
-            }
-            JSONObject secondQuery = new JSONObject().put("code", channel.getCode()).put("imageTaskSn", secondSn);
-            JSONObject second = Packet.extractDataPayload(f.runTask(AIGCAction.GetChannelInfo, "owner", secondQuery));
-            check(second.getJSONObject("imageTask").getString("status").equals("running") && !second.has("lastRecord"),
-                    "running task cannot expose prior record");
             f.cellet.mode = "python-error";
             f.cellet.respond(1);
-            until(() -> !channel.isProcessing(), "second task failed");
+            until(() -> f.replyFor(second) != null, "failure reply received");
+            check(Packet.extractCode(f.replyFor(second)) == AIGCStateCode.InvalidParameter.code,
+                    "generation failure returned with its own operation SN");
+            f.cellet.mode = "success";
+            Packet third = f.runTask(AIGCAction.TextToImage, "owner", new JSONObject()
+                    .put("channel", channel.getCode()).put("content", "third"));
+            check(Packet.extractCode(third) == 0 && Packet.extractDataPayload(third).getJSONObject("result")
+                    .getString("query").equals("third"), "channel accepts task after failure");
+            check(Packet.extractDataPayload(f.replyFor(first)).getJSONObject("result").getString("query").equals("first"),
+                    "successive replies retain independent results");
+            check(channel.getHistories().isEmpty() && !f.service.queue.hasActiveTextToImage(channel),
+                    "channel stores no image history and executor removes terminal task");
+            until(() -> f.service.storage.histories.size() == 2, "successful records written to history storage");
+        }
+    }
+
+    private static void testShutdown() throws Exception {
+        try (Fixture f = new Fixture()) {
             f.cellet.mode = "hold";
-            check(f.submit(channel, "third") == AIGCStateCode.Ok, "third task admitted after failure");
-            until(() -> f.cellet.requests.size() == 3, "third task dispatched");
-            second = Packet.extractDataPayload(f.runTask(AIGCAction.GetChannelInfo, "owner", secondQuery));
-            check(second.getJSONObject("imageTask").getString("status").equals("failed")
-                    && second.getJSONObject("imageTask").getInt("stateCode") == AIGCStateCode.InvalidParameter.code
-                    && !second.has("lastRecord"), "previous failure remains queryable during subsequent task");
-            check(Packet.extractCode(f.runTask(AIGCAction.GetChannelInfo, "owner",
-                    new JSONObject().put("code", channel.getCode()).put("imageTaskSn", Long.MAX_VALUE)))
-                    == AIGCStateCode.NotFound.code, "unknown task returns NotFound");
-            for (Object invalid : new Object[]{"123", 1.5, 0, -1, JSONObject.NULL}) {
-                check(Packet.extractCode(f.runTask(AIGCAction.GetChannelInfo, "owner",
-                        new JSONObject().put("code", channel.getCode()).put("imageTaskSn", invalid)))
-                        == AIGCStateCode.InvalidParameter.code, "invalid task SN rejected");
-            }
-            f.cellet.respond(2);
-            until(() -> !channel.isProcessing(), "third task finished");
+            AIGCChannel running = f.channel("shutdown-running"), queued = f.channel("shutdown-queued");
+            f.submit(running, "running");
+            until(() -> f.cellet.requests.size() == 1, "shutdown task running");
+            f.submit(queued, "queued");
+            f.service.queue.shutdown();
+            terminal(f, running, AIGCStateCode.UnitNoReady);
+            terminal(f, queued, AIGCStateCode.UnitNoReady);
+            check(!f.service.queue.hasActiveTextToImage(running) && !f.service.queue.hasActiveTextToImage(queued),
+                    "shutdown removes all active task indexes");
+            check(f.submit(queued, "closed") == AIGCStateCode.UnitNoReady, "shutdown rejects new submissions");
         }
     }
 
@@ -426,18 +528,19 @@ public final class TextToImageServiceTest {
                                 "AIGC", "image-api"), channel, "prompt", "GeneratingImage", listener);
                         break;
                 }
+                f.listeners.put(channel, listener);
                 check(accepted, "generateImage overload accepts GeneratingImage");
                 until(() -> listener.completed.get() == 1, "generateImage listener receives completion");
-                terminal(channel, AIGCStateCode.Ok);
+                terminal(f, channel, AIGCStateCode.Ok);
                 Packet request = new Packet(f.cellet.requests.get(entryPoint));
                 check(request.name.equals(AIGCAction.TextToImage.name)
-                        && request.sn == channel.getLastRecord().sn, "generateImage preserves action and task SN");
+                        && request.sn == listener.record.sn, "generateImage preserves action and task SN");
                 check(request.data.getString("unit").equals("GeneratingImage")
                         && request.data.getString("content").equals("prompt")
                         && request.data.getJSONObject("option").length() == 0
                         && request.data.getJSONArray("history").length() == 0
                         && request.data.getJSONArray("files").length() == 0, "generateImage uses image protocol and Python defaults");
-                check(listener.failed.get() == 0 && channel.getLastRecord().answerFileLabels.size() == 2,
+                check(listener.failed.get() == 0 && listener.record.answerFileLabels.size() == 2,
                         "generateImage listener receives validated image result");
             }
         }
@@ -456,14 +559,11 @@ public final class TextToImageServiceTest {
         return new TextToImageInput(new JSONObject().put("content", content));
     }
 
-    private static JSONObject task(AIGCChannel channel) {
-        return channel.toInfo().getJSONObject("imageTask");
-    }
-
-    private static void terminal(AIGCChannel channel, AIGCStateCode state) {
-        check(!channel.isProcessing() && task(channel).getInt("stateCode") == state.code
-                && task(channel).getString("status").equals(state == AIGCStateCode.Ok ? "succeeded" : "failed"),
-                "queryable terminal " + state + ": " + channel.toInfo());
+    private static void terminal(Fixture f, AIGCChannel channel, AIGCStateCode state) throws Exception {
+        Listener listener = f.listeners.get(channel);
+        until(() -> listener.completed.get() + listener.failed.get() == 1, "one terminal listener notification");
+        check(!channel.isProcessing() && listener.state == state && !f.service.queue.hasActiveTextToImage(channel),
+                "terminal callback releases channel and active index for " + state);
     }
 
     private static void check(boolean condition, String message) {
@@ -500,6 +600,7 @@ public final class TextToImageServiceTest {
     private static class Context extends TalkContext {
         Context() { super(null, null); }
         @Override public boolean isValid() { return true; }
+        @Override public String getSessionHost() { return "image-test"; }
         @Override public boolean equals(Object other) { return this == other; }
         @Override public int hashCode() { return System.identityHashCode(this); }
     }
@@ -507,26 +608,42 @@ public final class TextToImageServiceTest {
     private static class Listener implements TextToImageListener {
         final AtomicInteger completed = new AtomicInteger(), failed = new AtomicInteger();
         public void onProcessing(AIGCChannel channel) { }
-        public void onCompleted(GeneratingRecord record) { completed.incrementAndGet(); }
-        public void onFailed(AIGCChannel channel, AIGCStateCode state) { failed.incrementAndGet(); }
+        volatile GeneratingRecord record;
+        volatile AIGCStateCode state;
+        public void onCompleted(GeneratingRecord record) { this.record = record; this.state = AIGCStateCode.Ok; completed.incrementAndGet(); }
+        public void onFailed(AIGCChannel channel, AIGCStateCode state) { this.state = state; failed.incrementAndGet(); }
     }
 
     private static final class FakeCellet extends AIGCCellet {
         final Nucleus testNucleus = new Nucleus();
         final List<ActionDialect> requests = new CopyOnWriteArrayList<>(), replies = new CopyOnWriteArrayList<>();
         final List<TalkContext> contexts = new CopyOnWriteArrayList<>();
+        final CountDownLatch beforeResponder = new CountDownLatch(1), allowResponder = new CountDownLatch(1);
         volatile String mode = "success";
         FakeService service;
 
         @Override public Nucleus getNucleus() { return testNucleus; }
         @Override public AIGCService getService() { return service; }
-        @Override public ActionDialect transmit(TalkContext context, ActionDialect request, long timeout, long sn, AIGCChannel channel) {
+        @Override public ActionDialect transmit(TalkContext context, ActionDialect request, long timeout, long sn, TextToImageUnitMeta meta) {
             check(timeout == 240000L && sn == new Packet(request).sn, "240-second wait and stable SN");
             if (mode.equals("timeout")) return null;
             if (mode.equals("interrupt")) return new ActionDialect("interrupt");
             if (mode.equals("thread-interrupt")) { Thread.currentThread().interrupt(); return null; }
             if (mode.equals("exception")) throw new IllegalStateException("controlled runtime failure");
-            return super.transmit(context, request, timeout, sn, channel);
+            if (mode.equals("before-responder")) {
+                beforeResponder.countDown();
+                boolean interrupted = false;
+                while (true) {
+                    try {
+                        if (!allowResponder.await(3, TimeUnit.SECONDS)) throw new AssertionError("responder gate timed out");
+                        break;
+                    } catch (InterruptedException canceled) {
+                        interrupted = true;
+                    }
+                }
+                if (interrupted) Thread.currentThread().interrupt();
+            }
+            return super.transmit(context, request, timeout, sn, meta);
         }
         @Override public synchronized boolean speak(TalkContext context, Primitive primitive) {
             ActionDialect dialect = new ActionDialect(primitive);
@@ -550,7 +667,11 @@ public final class TextToImageServiceTest {
             if (mode.equals("missing-result")) payload.remove("resultPayload");
             if (mode.equals("bad-file")) payload.getJSONObject("resultPayload").getJSONArray("images").getJSONObject(0).remove("fileLabel");
             if (mode.equals("bad-seed")) payload.getJSONObject("resultPayload").getJSONArray("images").getJSONObject(0).put("seed", "42");
-            int state = mode.equals("python-error") ? AIGCStateCode.InvalidParameter.code : 0;
+            int state = AIGCStateCode.Ok.code;
+            if (mode.equals("python-error")) state = AIGCStateCode.InvalidParameter.code;
+            if (mode.equals("python-busy")) state = AIGCStateCode.Processing.code;
+            if (mode.equals("python-file-error")) state = AIGCStateCode.FileError.code;
+            if (mode.equals("inferencing")) state = AIGCStateCode.Inferencing.code;
             ActionDialect response = mode.equals("bad-packet") ? new ActionDialect(packet.name)
                     : new Packet(mode.equals("wrong-sn") ? packet.sn + 1 : packet.sn,
                     mode.equals("wrong-name") ? "wrong" : packet.name, new JSONObject().put("code", state).put("data", payload)).toDialect();
@@ -561,6 +682,7 @@ public final class TextToImageServiceTest {
 
     private static final class FakeStorage extends AIGCStorage {
         final UsageWriter accounting;
+        final List<AIGCChatHistory> histories = new CopyOnWriteArrayList<>();
         FakeStorage() throws Exception {
             super(StorageType.Other, new JSONObject());
             Path directory = Files.createTempDirectory("image-accounting-");
@@ -570,7 +692,7 @@ public final class TextToImageServiceTest {
             accounting = new UsageWriter(ledger, directory.resolve("outbox"));
         }
         @Override public UsageWriter getUsageWriter() { return accounting; }
-        @Override public void writeHistory(AIGCChatHistory history) { }
+        @Override public void writeHistory(AIGCChatHistory history) { histories.add(history); }
         @Override public void close() { accounting.close(); }
     }
 
@@ -605,6 +727,7 @@ public final class TextToImageServiceTest {
         final FakeService service;
         final ChannelManager channels;
         final Context origin = new Context();
+        final Map<AIGCChannel, Listener> listeners = Collections.synchronizedMap(new IdentityHashMap<>());
         Fixture() throws Exception {
             service = new FakeService(cellet);
             cellet.service = service;
@@ -618,18 +741,25 @@ public final class TextToImageServiceTest {
             return unit;
         }
         AIGCStateCode submit(AIGCChannel channel, String content) {
-            return service.submitTextToImage(UsageContext.visitor(service.tokens.get("owner"), "AIGC", content), channel, input(content), null);
+            Listener listener = new Listener();
+            AIGCStateCode state = service.submitTextToImage(UsageContext.visitor(service.tokens.get("owner"), "AIGC", content),
+                    channel, input(content), listener);
+            if (state == AIGCStateCode.Ok || state == AIGCStateCode.UnitNoReady) listeners.put(channel, listener);
+            return state;
         }
         TextToImageUnitMeta meta(AIGCChannel channel, TextToImageInput input, TextToImageListener listener) {
-            TextToImageUnitMeta meta = new TextToImageUnitMeta(service, unit(input.unit), channel, input, listener);
+            Listener resultListener = listener == null ? new Listener() : (Listener) listener;
+            listeners.put(channel, resultListener);
+            TextToImageUnitMeta meta = new TextToImageUnitMeta(service, unit(input.unit), channel, input, resultListener);
             meta.usageContext = UsageContext.visitor(service.tokens.get("owner"), "AIGC", input.content);
-            check(channel.beginImageTask(meta.getSn(), input.unit), "task atomically occupies channel");
+            check(service.queue.registerTextToImage(meta) == AIGCStateCode.Ok, "task atomically occupies channel");
             return meta;
         }
-        Packet runTask(AIGCAction action, String token, JSONObject body) {
-            ActionDialect request = new Packet(action.name, body).toDialect();
+        ActionDialect dispatch(AIGCAction action, String token, JSONObject body) {
+            Packet packet = new Packet(action.name, body);
+            if ((action == AIGCAction.TextToImage || action == AIGCAction.Chat) && !body.has("sn")) body.put("sn", packet.sn);
+            ActionDialect request = packet.toDialect();
             request.addParam("token", token);
-            int before = cellet.replies.size();
             switch (action) {
                 case RequestChannel: new RequestChannelTask(cellet, origin, request, null).run(); break;
                 case TextToImage: new TextToImageTask(cellet, origin, request, null).run(); break;
@@ -638,9 +768,24 @@ public final class TextToImageServiceTest {
                 case StopChannel: new StopChannelTask(cellet, origin, request, null).run(); break;
                 default: throw new AssertionError(action);
             }
-            check(cellet.replies.size() == before + 1, "one correlated task reply");
-            Packet response = new Packet(cellet.replies.get(before));
+            return request;
+        }
+        Packet replyFor(ActionDialect request) {
+            long sn = new Packet(request).sn;
+            for (ActionDialect response : cellet.replies) {
+                Packet packet = new Packet(response);
+                if (packet.sn == sn) return packet;
+            }
+            return null;
+        }
+        Packet runTask(AIGCAction action, String token, JSONObject body) throws Exception {
+            ActionDialect request = dispatch(action, token, body);
+            until(() -> replyFor(request) != null, "one correlated task reply");
+            Packet response = replyFor(request);
             check(response.sn.equals(new Packet(request).sn), "reply preserves dispatcher SN");
+            if (action == AIGCAction.TextToImage || action == AIGCAction.Chat) {
+                check(Packet.extractDataPayload(response).getLong("sn") == response.sn, "payload preserves operation SN");
+            }
             return response;
         }
         public void close() {
