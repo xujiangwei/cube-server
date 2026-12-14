@@ -103,14 +103,14 @@ public class FileLabel extends Entity {
     /**
      * 构造函数。
      *
-     * @param domainName 域名称。
-     * @param fileCode 文件码。
-     * @param ownerId 文件所有人 ID 。
-     * @param fileName 文件名。
-     * @param fileSize 文件大小。
-     * @param lastModified 文件最后修改时间。
+     * @param domainName    域名称。
+     * @param fileCode      文件码。
+     * @param ownerId       文件所有人 ID 。
+     * @param fileName      文件名。
+     * @param fileSize      文件大小。
+     * @param lastModified  文件最后修改时间。
      * @param completedTime 文件进入系统的时间。
-     * @param expiryTime 文件的到期时间。
+     * @param expiryTime    文件的到期时间。
      */
     public FileLabel(String domainName, String fileCode, Long ownerId, String fileName, long fileSize,
                      long lastModified, long completedTime, long expiryTime) {
@@ -128,14 +128,14 @@ public class FileLabel extends Entity {
     /**
      * 构造函数。
      *
-     * @param id 文件标签 ID 。
-     * @param domainName 域名称。
-     * @param fileCode 文件码。
-     * @param ownerId 文件所有人 ID 。
-     * @param fileName 文件名。
-     * @param fileSize 文件大小。
+     * @param id            文件标签 ID 。
+     * @param domainName    域名称。
+     * @param fileCode      文件码。
+     * @param ownerId       文件所有人 ID 。
+     * @param fileName      文件名。
+     * @param fileSize      文件大小。
      * @param completedTime 文件进入系统的时间。
-     * @param expiryTime 文件的到期时间。
+     * @param expiryTime    文件的到期时间。
      */
     public FileLabel(Long id, String domainName, String fileCode, Long ownerId, String fileName,
                      long fileSize, long lastModified, long completedTime, long expiryTime) {
@@ -154,9 +154,9 @@ public class FileLabel extends Entity {
      * 构造函数。
      *
      * @param domainName 域名称。
-     * @param fileCode 文件码。
-     * @param ownerId 所属联系人 ID 。
-     * @param file 文件。
+     * @param fileCode   文件码。
+     * @param ownerId    所属联系人 ID 。
+     * @param file       文件。
      */
     public FileLabel(String domainName, String fileCode, Long ownerId, File file) {
         super(Utils.generateSerialNumber(), domainName);
@@ -290,7 +290,9 @@ public class FileLabel extends Entity {
      *
      * @return 返回有效期。
      */
-    public long getExpiryTime() { return this.expiryTime; }
+    public long getExpiryTime() {
+        return this.expiryTime;
+    }
 
     /**
      * 获取文件码。
@@ -367,7 +369,7 @@ public class FileLabel extends Entity {
     /**
      * 设置文件的 URL 访问地址。
      *
-     * @param fileURL 指定文件的 URL 访问地址。
+     * @param fileURL       指定文件的 URL 访问地址。
      * @param fileSecureURL 指定文件的安全 URL 访问地址。
      */
     public void setFileURLs(String fileURL, String fileSecureURL) {
@@ -396,7 +398,7 @@ public class FileLabel extends Entity {
     /**
      * 重置 URL 地址。
      *
-     * @param urlHost URL 地址描述。
+     * @param urlHost  URL 地址描述。
      * @param urlsHost 安全的 URL 地址描述。
      */
     public void resetURLsAddress(String urlHost, String urlsHost) {
@@ -482,6 +484,7 @@ public class FileLabel extends Entity {
 
     /**
      * 设置上下文数据。
+     *
      * @param context context。
      */
     public void setContext(JSONObject context) {
@@ -490,6 +493,7 @@ public class FileLabel extends Entity {
 
     /**
      * 合并上下文。
+     *
      * @param context context。
      */
     public void mergeContext(JSONObject context) {
@@ -497,8 +501,7 @@ public class FileLabel extends Entity {
             for (String key : context.keySet()) {
                 this.context.put(key, context.get(key));
             }
-        }
-        else {
+        } else {
             this.context = context;
         }
     }
@@ -533,7 +536,7 @@ public class FileLabel extends Entity {
             return true;
         }
 
-        if (null != object && object instanceof FileLabel) {
+        if (object instanceof FileLabel) {
             FileLabel other = (FileLabel) object;
             if (other.fileCode.equals(this.fileCode)) {
                 return true;

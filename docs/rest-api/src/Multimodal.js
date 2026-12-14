@@ -1673,20 +1673,23 @@
  *         }
  *     }
  *
- * @apiSuccessExample {python} OmniPerception - 读取已保存的回调 PNG（需要 Pillow）
- *     import json
- *     from PIL import Image
+ * @apiSuccessExample {javascript} OmniPerception - 读取已保存的回调 PNG（Node.js）
+ *     const fs = require('fs');
  *
- *     # 接收端先以二进制保存 HTTP 请求体为 callback.png。
- *     # 实际服务按 eventId 持久化去重，成功保存后返回 2xx。
- *     with Image.open("callback.png") as image:
- *         image.load()
- *         meta = json.loads(image.info["vlm_meta"])
- *         print(meta["eventId"], meta["streamId"], meta["queryVersion"])
- *         print(meta["response"])
- *         for ref in meta["resultPayload"].get("refs", []):
- *             for box in ref.get("boxes", []):
- *                 print(ref["content"], box["x1"], box["y1"], box["x2"], box["y2"])
+ *     // 接收端先以二进制保存 HTTP 请求体为 callback.png。
+ *     // 实际服务按 eventId 持久化去重，成功保存后返回 2xx。
+ *     const png = fs.readFileSync('callback.png');
+ *     const marker = Buffer.from('vlm_meta');
+ *     const start = png.indexOf(marker) + marker.length;
+ *     const valueEnd = png.indexOf(0, start + 4);
+ *     const meta = JSON.parse(png.subarray(start + 4, valueEnd).toString());
+ *     console.log(meta.eventId, meta.streamId, meta.queryVersion);
+ *     console.log(meta.response);
+ *     for (const ref of meta.resultPayload.refs ?? []) {
+ *         for (const box of ref.boxes ?? []) {
+ *             console.log(ref.content, box.x1, box.y1, box.x2, box.y2);
+ *         }
+ *     }
  *
  * @apiError 400 请求格式、操作参数或输入无效。
  * @apiError 401 访问令牌缺失或无效。

@@ -1,15 +1,28 @@
+/*
+ * This source file is part of Cube.
+ *
+ * Copyright (c) 2023-2025 Ambrose Xu.
+ */
+
 package cube.dispatcher.aigc.handler;
 
+import cube.common.Packet;
 import cube.common.entity.TextToImageInput;
 import cube.common.state.AIGCStateCode;
 import cube.dispatcher.aigc.Manager;
+import org.eclipse.jetty.http.HttpStatus;
 import org.eclipse.jetty.server.handler.ContextHandler;
 import org.json.JSONObject;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
-/** 异步文生图接口。 */
+/**
+ * 文本生成图片的执行与查询接口。
+ *
+ * <p>执行接口提交任务并立即返回可查询句柄，查询接口按句柄序号读取任务状态与结果；
+ * 两者共用同一路径，由 HTTP 方法区分。任务仍在服务单元队列中异步生成。</p>
+ */
 public class TextToImage extends ContextHandler {
 
     public TextToImage() {
@@ -18,30 +31,89 @@ public class TextToImage extends ContextHandler {
     }
 
     private static class Handler extends AIGCHandler {
+
         @Override
-        public void doPost(HttpServletRequest request, HttpServletResponse response) {
-            String token = getApiToken(request);
-            if (!Manager.getInstance().checkToken(token, getDevice(request))) {
-                respondAIGCError(response, AIGCStateCode.NoToken);
-                complete();
+        public void doGet(HttpServletRequest request, HttpServletResponse response) {
+            String token = this.getApiToken(request);
+            if (!Manager.getInstance().checkToken(token, this.getDevice(request))) {
+                this.respondAIGCError(response, AIGCStateCode.NoToken);
+                this.complete();
                 return;
             }
+
+            String snString = request.getParameter("sn");
+            long sn;
+            try {
+                sn = Long.parseLong(snString);
+            } catch (RuntimeException invalid) {
+                this.respond(response, HttpStatus.FORBIDDEN_403, this.makeError(HttpStatus.FORBIDDEN_403));
+                this.complete();
+                return;
+            }
+
+            Manager.TextToImageFuture future = Manager.getInstance().getTextToImageFuture(sn);
+            if (null == future) {
+                this.respond(response, HttpStatus.NOT_FOUND_404, this.makeError(HttpStatus.NOT_FOUND_404));
+                this.complete();
+                return;
+            }
+
+            Manager.getInstance().refreshTextToImageFuture(future);
+            this.respondOk(response, future.toJSON());
+            this.complete();
+        }
+
+        @Override
+        public void doPost(HttpServletRequest request, HttpServletResponse response) {
+            String token = this.getApiToken(request);
+            if (!Manager.getInstance().checkToken(token, this.getDevice(request))) {
+                this.respondAIGCError(response, AIGCStateCode.NoToken);
+                this.complete();
+                return;
+            }
+
             String channel;
             TextToImageInput input;
             try {
-                JSONObject body = readBodyAsJSONObject(request);
+                JSONObject body = this.readBodyAsJSONObject(request);
                 channel = body.getString("channel");
                 if (channel.trim().isEmpty()) {
                     throw new IllegalArgumentException("Empty channel");
                 }
                 input = new TextToImageInput(body);
             } catch (java.io.IOException | RuntimeException invalid) {
-                respondAIGCError(response, AIGCStateCode.InvalidParameter);
-                complete();
+                this.respondAIGCError(response, AIGCStateCode.InvalidParameter);
+                this.complete();
                 return;
             }
-            respondAIGCReply(response, Manager.getInstance().submitTextToImage(token, channel, input));
-            complete();
+
+            Packet reply = Manager.getInstance().submitTextToImage(token, channel, input);
+            if (null == reply) {
+                this.respondAIGCError(response, AIGCStateCode.Timeout);
+                this.complete();
+                return;
+            }
+            int code = Packet.extractCode(reply);
+            if (code != AIGCStateCode.Ok.code) {
+                this.respondAIGCError(response, AIGCStateCode.parse(code));
+                this.complete();
+                return;
+            }
+
+            Manager.TextToImageFuture future;
+            try {
+                future = Manager.getInstance().trackTextToImage(token, channel, input, reply);
+            } catch (RuntimeException invalid) {
+                future = null;
+            }
+            if (null == future) {
+                this.respondAIGCError(response, AIGCStateCode.DataStructureError);
+                this.complete();
+                return;
+            }
+
+            this.respondOk(response, future.toJSON());
+            this.complete();
         }
     }
 }

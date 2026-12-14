@@ -321,7 +321,7 @@
  * @apiBody {String} [conversationId] 在同租户、同用户的会话中创建下一任务。最新任务须进入终态，结算可仍为 unknown。与 newConversation 和 parentRunId 互斥。
  * @apiBody {String} [conversationInstructions] 建立或续接会话时设置长期要求，最多 4096 字符。省略沿用，空字符串清除。
  * @apiBody {String} [model] 模型名称或名称@版本，例如 Baize、Baize@1，以任务能力目录返回的名称和版本为准。
- * @apiBody {String} [runtime] 执行器名称或名称@版本，例如 resources、trusted-python，以任务能力目录返回的名称和版本为准。
+ * @apiBody {String} [runtime] 执行器名称或名称@版本，例如 resources，以任务能力目录返回的名称和版本为准。
  * @apiBody {String[]} [skills] 本次可用技能名称，采用命名空间/名称形式，使用任务能力目录返回的实际值；省略为全部获授权且兼容的技能，[] 为禁用。
  * @apiBody {Object} input 用户输入。
  * @apiBody {String{1..32768}} input.instruction 任务指令。

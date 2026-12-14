@@ -482,21 +482,26 @@
  * @apiErrorExample {json} 服务暂不可用（HTTP 503）
  *     {"error":{"state":503,"code":30,"reason":"UNIT_REJECTED","message":"Specialized detection failed (code 30)"}}
  *
- * @apiExample {python} 在回调接收程序中读取 PNG 元数据（需安装 Pillow）
- *     import json
- *     from io import BytesIO
- *     from PIL import Image
+ * @apiExample {javascript} 在回调接收程序中读取 PNG 元数据（Node.js）
+ *     const fs = require('fs');
  *
- *     def read_detection(png_bytes):
- *         # png_bytes 为回调 POST 请求的原始二进制请求体
- *         with Image.open(BytesIO(png_bytes)) as image:
- *             metadata = json.loads(image.text["vlm_meta"])
- *         event_id = metadata["eventId"]  # 与 X-VLM-Event-Id 对应，用于去重
- *         stream_id = metadata["streamId"]
- *         for region in metadata["resultPayload"]["refs"]:
- *             for box in region["boxes"]:
- *                 print(stream_id, region["content"], box["confidence"], box)
- *         return event_id
+ *     // pngBuffer 为回调 POST 请求的原始二进制请求体，vlm_meta 为 PNG 文本块。
+ *     function readDetection(pngBuffer) {
+ *         const marker = Buffer.from('vlm_meta');
+ *         const start = pngBuffer.indexOf(marker) + marker.length;
+ *         const chunkType = pngBuffer.subarray(start + 1, start + 4).toString();
+ *         if (chunkType !== 'tEXt') throw new Error('vlm_meta text chunk not found');
+ *         const valueEnd = pngBuffer.indexOf(0, start + 4);
+ *         const metadata = JSON.parse(pngBuffer.subarray(start + 4, valueEnd).toString());
+ *         const eventId = metadata.eventId; // 与 X-VLM-Event-Id 对应，用于去重
+ *         const streamId = metadata.streamId;
+ *         for (const region of metadata.resultPayload.refs) {
+ *             for (const box of region.boxes) {
+ *                 console.log(streamId, region.content, box.confidence, box);
+ *             }
+ *         }
+ *         return eventId;
+ *     }
  *
  * @apiSuccessExample {json} 启动成功：保存 streamId 后继续查询状态（HTTP 200）
  *     {

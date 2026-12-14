@@ -177,7 +177,7 @@
  * 
  * @apiDescription 向指定大模型传送待推理内容或提示词。模型返回应答信息。
  *                 <p>也可使用预先提供的附件数据进行推理和内容生成：附件数据可以是文本原文或者文件，使用文件时先使用上传文件接口将文件上传，再将文件对象填写到 <code>records</code> 参数里。具体用法见下方「请求示例3」。</p>
- *                 <p>当 <code>unit=GeneratingImage</code> 时，接口转为异步文生图提交，HTTP 200 代表任务已受理。响应包含 <code>lastMetaSn</code> 和 <code>imageTask</code>，继续使用频道查询接口轮询。文生图也可使用独立的 <code>/aigc/text2image/:token</code> 接口。</p>
+ *                 <p>当 <code>unit=GeneratingImage</code> 时，接口转为异步图片生成提交，HTTP 200 代表任务已受理。响应包含 <code>lastMetaSn</code> 和 <code>imageTask</code>，继续使用频道查询接口轮询。独立的图片生成请使用「文本推理生成图片（执行）」与「文本推理生成图片（查询）」两个接口，按操作序号查询任务与结果。</p>
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/aigc/chat/{token}

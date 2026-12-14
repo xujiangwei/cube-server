@@ -87,7 +87,7 @@
  * @apiHeader {String} Idempotency-Key 请求标识。
  * @apiHeader {String} X-Harness-Key-Id BZ 为本租户批准的签名公钥标识。
  * @apiHeader {String} X-Harness-Signature Base64 编码的 SHA256withRSA 签名；签名原文是校验返回的小写 64 字符 digest 的 ASCII 字节。
- * @apiDescription 要求 admin.release.subjects。发送和校验时相同的 ZIP。远程作者只可发布资源包，不能上传 executable 工具安装 Java/Python 插件。依赖必须在本租户已发布且 ready。发布后还需发布 policy 并 CAS 绑定，才对新任务生效。
+ * @apiDescription 要求 admin.release.subjects。发送和校验时相同的 ZIP。远程作者只可发布资源包，不能上传可执行文件安装插件。依赖必须在本租户已发布且 ready。发布后还需发布 policy 并 CAS 绑定，才对新任务生效。
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/harness/v1/admin/releases

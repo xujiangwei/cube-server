@@ -133,6 +133,11 @@ public class Manager implements Tickable, PerformerListener {
     private final Map<Long, TextToFileFuture> textToFileFutureMap = new ConcurrentHashMap<>();
 
     /**
+     * Key：操作序号。
+     */
+    private final Map<Long, TextToImageFuture> textToImageFutureMap = new ConcurrentHashMap<>();
+
+    /**
      * Key：查询码
      */
     private final Map<String, SpeechRecognitionFuture> speechRecognitionFutureMap = new ConcurrentHashMap<>();
@@ -230,6 +235,7 @@ public class Manager implements Tickable, PerformerListener {
             this.pendingFutures.clear();
             this.validTokenMap.clear();
             this.textToFileFutureMap.clear();
+            this.textToImageFutureMap.clear();
             this.speechRecognitionFutureMap.clear();
             this.speechEmotionRecognitionFutureMap.clear();
             this.speechDiarizationFutureMap.clear();
@@ -388,6 +394,9 @@ public class Manager implements Tickable, PerformerListener {
         if (future instanceof TextToFileFuture) {
             return ((TextToFileFuture) future).timestamp;
         }
+        if (future instanceof TextToImageFuture) {
+            return ((TextToImageFuture) future).timestamp;
+        }
         if (future instanceof SpeechRecognitionFuture) {
             return ((SpeechRecognitionFuture) future).timestamp;
         }
@@ -412,6 +421,11 @@ public class Manager implements Tickable, PerformerListener {
         synchronized (future) {
             if (future instanceof TextToFileFuture) {
                 TextToFileFuture f = (TextToFileFuture) future;
+                if (f.stateCode == AIGCStateCode.Processing.code) {
+                    f.stateCode = state.code;
+                }
+            } else if (future instanceof TextToImageFuture) {
+                TextToImageFuture f = (TextToImageFuture) future;
                 if (f.stateCode == AIGCStateCode.Processing.code) {
                     f.stateCode = state.code;
                 }
@@ -2500,7 +2514,17 @@ public class Manager implements Tickable, PerformerListener {
         }
     }
 
-    /** 提交异步文生图任务，结果通过频道查询。 */
+    /**
+     * 提交异步文生图任务，保留服务应答的状态码与数据。
+     *
+     * <p>供对话接口的 <code>GeneratingImage</code> 分支与文生图执行接口共用。
+     * 只在任务进入服务单元队列后返回，图片推理在后台进行。</p>
+     *
+     * @param token       访问令牌。
+     * @param channelCode 频道码。
+     * @param input       文生图输入。
+     * @return 服务应答；网关超时返回 {@code null}。
+     */
     public Packet submitTextToImage(String token, String channelCode, TextToImageInput input) {
         JSONObject data = input.toJSON().put("channel", channelCode);
         Packet packet = new Packet(AIGCAction.TextToImage.name, data);
@@ -2508,6 +2532,131 @@ public class Manager implements Tickable, PerformerListener {
         request.addParam("token", token);
         ActionDialect response = this.syncTransmit(AIGCCellet.NAME, request, 30 * 1000);
         return response == null ? null : new Packet(response);
+    }
+
+    /**
+     * 根据受理应答登记文生图任务句柄。
+     *
+     * <p>仅在应答状态为 Ok 且携带任务序号时登记，返回的句柄以新的操作序号索引，
+     * 调用方保存其 {@code sn} 后通过 {@link #getTextToImageFuture(long)} 查询结果。</p>
+     *
+     * @param token       访问令牌。
+     * @param channelCode 频道码。
+     * @param input       文生图输入。
+     * @param reply       受理应答。
+     * @return 任务句柄；应答结构非法返回 {@code null}。
+     */
+    public TextToImageFuture trackTextToImage(String token, String channelCode,
+                                               TextToImageInput input, Packet reply) {
+        if (null == reply || Packet.extractCode(reply) != AIGCStateCode.Ok.code) {
+            return null;
+        }
+        JSONObject data = Packet.extractDataPayload(reply);
+        JSONObject imageTask = null == data ? null : data.optJSONObject("imageTask");
+        if (null == imageTask || !imageTask.has("sn")) {
+            return null;
+        }
+        long sn = Utils.generateSerialNumber();
+        TextToImageFuture future = new TextToImageFuture(sn, token, channelCode,
+                imageTask.getLong("sn"), input);
+        this.textToImageFutureMap.put(sn, future);
+        return future;
+    }
+
+    /**
+     * 查询文生图任务句柄。
+     *
+     * <p>只查本地缓存，不向服务发起请求。服务只维护频道的任务状态，本方法在
+     * 查询接口内按句柄记录把频道状态转换为开发者可见的结果，不改变句柄状态以外的信息。</p>
+     *
+     * @param sn 任务序列号。
+     * @return 任务句柄；不存在返回 {@code null}。
+     */
+    public TextToImageFuture getTextToImageFuture(long sn) {
+        return this.textToImageFutureMap.get(sn);
+    }
+
+    /**
+     * 用最新频道状态刷新文生图任务句柄。
+     *
+     * <p>处理中的任务保持 {@code state=7}；终态把频道的图片记录转换为结果对象并固化，
+     * 后续查询不再依赖频道。仅当频道任务序号与句柄一致时才接受结果，避免读取到其他任务的图片。</p>
+     *
+     * @param future 文生图任务句柄。
+     */
+    public void refreshTextToImageFuture(TextToImageFuture future) {
+        if (null == future || !future.isPending()) {
+            return;
+        }
+        Packet reply = this.getChannelResponse(future.token, future.channelCode);
+        if (null == reply || Packet.extractCode(reply) != AIGCStateCode.Ok.code) {
+            return;
+        }
+        JSONObject channel = Packet.extractDataPayload(reply);
+        JSONObject imageTask = channel.optJSONObject("imageTask");
+        if (null == imageTask || !imageTask.has("sn")) {
+            return;
+        }
+        // 句柄的操作序号与频道的任务序号不同：执行时用频道返回的 imageTask.sn 作为绑定值。
+        if (imageTask.getLong("sn") != future.taskSn) {
+            return;
+        }
+        int stateCode = imageTask.optInt("stateCode", AIGCStateCode.Processing.code);
+        if (stateCode == AIGCStateCode.Ok.code) {
+            JSONObject lastRecord = channel.optJSONObject("lastRecord");
+            if (null == lastRecord || lastRecord.optLong("sn", -1) != future.taskSn) {
+                return;
+            }
+            JSONObject result = this.buildTextToImageResult(future, lastRecord);
+            future.complete(AIGCStateCode.Ok.code, result);
+        } else if (stateCode != AIGCStateCode.Processing.code && stateCode != AIGCStateCode.Inferencing.code) {
+            future.complete(stateCode, null);
+        }
+    }
+
+    /**
+     * 把频道的图片记录转换为面向开发者的结果对象。
+     */
+    private JSONObject buildTextToImageResult(TextToImageFuture future, JSONObject record) {
+        JSONObject result = new JSONObject();
+        result.put("sn", record.optLong("sn", future.taskSn));
+        result.put("content", record.optString("query", future.input.content));
+        result.put("answer", record.optString("answer", ""));
+        result.put("unit", record.optString("unit", future.input.unit));
+        JSONObject payload = record.optJSONObject("resultPayload");
+        if (null != payload) {
+            JSONArray images = payload.optJSONArray("images");
+            if (null != images) {
+                for (int i = 0; i < images.length(); ++i) {
+                    JSONObject image = images.getJSONObject(i);
+                    this.reviseImageFileLabel(image.optJSONObject("fileLabel"), future.token);
+                }
+                result.put("images", images);
+            }
+            JSONObject parameters = payload.optJSONObject("parameters");
+            if (null != parameters) {
+                result.put("parameters", parameters);
+            }
+        }
+        result.put("timestamp", record.optLong("timestamp", System.currentTimeMillis()));
+        return result;
+    }
+
+    /**
+     * 按当前令牌刷新图片文件标签的访问地址。
+     *
+     * <p>未在配置中声明外部端点时保留服务返回的地址，避免改写为无效链接。</p>
+     */
+    private void reviseImageFileLabel(JSONObject fileLabel, String token) {
+        if (null == fileLabel || null == this.performer) {
+            return;
+        }
+        java.util.Properties config = this.performer.getProperties();
+        if (null == config) {
+            return;
+        }
+        FileLabels.reviseFileLabel(fileLabel, token,
+                this.performer.getExternalHttpEndpoint(), this.performer.getExternalHttpsEndpoint());
     }
 
     /**
@@ -4468,6 +4617,7 @@ public class Manager implements Tickable, PerformerListener {
                 }
             }
             this.clearExpiredFutures(this.textToFileFutureMap, now);
+            this.clearExpiredFutures(this.textToImageFutureMap, now);
             this.clearExpiredFutures(this.speechRecognitionFutureMap, now);
             this.clearExpiredFutures(this.speechEmotionRecognitionFutureMap, now);
             this.clearExpiredFutures(this.speechDiarizationFutureMap, now);
@@ -4664,6 +4814,76 @@ public class Manager implements Tickable, PerformerListener {
             this.timestamp = System.currentTimeMillis();
             this.text = text;
             this.files = files;
+        }
+
+        @Override
+        public synchronized JSONObject toJSON() {
+            JSONObject json = new JSONObject();
+            json.put("sn", this.sn);
+            json.put("timestamp", this.timestamp);
+            json.put("state", this.stateCode);
+            if (null != this.result) {
+                json.put("result", this.result);
+            }
+            return json;
+        }
+
+        @Override
+        public JSONObject toCompactJSON() {
+            return this.toJSON();
+        }
+    }
+
+
+    /**
+     * 文生图任务句柄。
+     *
+     * <p>对外只暴露操作序号、状态、时间戳和结果。图片结果在终态时固化到句柄，
+     * 之后查询不再依赖服务频道。句柄自身处理状态读写锁，与查询接口的读取一致。</p>
+     */
+    public class TextToImageFuture implements JSONable {
+
+        protected final long sn;
+
+        protected final long timestamp;
+
+        protected final String token;
+
+        protected final String channelCode;
+
+        protected final long taskSn;
+
+        protected final TextToImageInput input;
+
+        protected JSONObject result;
+
+        protected int stateCode = AIGCStateCode.Processing.code;
+
+        protected TextToImageFuture(long sn, String token, String channelCode,
+                                     long taskSn, TextToImageInput input) {
+            this.sn = sn;
+            this.timestamp = System.currentTimeMillis();
+            this.token = token;
+            this.channelCode = channelCode;
+            this.taskSn = taskSn;
+            this.input = input;
+        }
+
+        protected boolean isPending() {
+            synchronized (this) {
+                return this.stateCode == AIGCStateCode.Processing.code
+                        || this.stateCode == AIGCStateCode.Inferencing.code;
+            }
+        }
+
+        protected synchronized void complete(int stateCode, JSONObject result) {
+            if (!this.isPending()) {
+                return;
+            }
+            this.stateCode = stateCode;
+            if (null != result) {
+                this.result = result;
+            }
         }
 
         @Override

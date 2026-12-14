@@ -32,7 +32,7 @@ public class AIGCChannel extends Entity {
     /**
      * 单条历史记录纳入上下文的最大字数。
      */
-    private int historyLengthLimit = 4 * 1024;
+    private int historyLengthLimit = 40 * 1024;
 
     /**
      * 通道绑定的鉴权令牌。
@@ -109,6 +109,9 @@ public class AIGCChannel extends Entity {
      */
     private volatile long lastUnitMetaSn;
 
+    /**
+     * 生成图任务的记录。
+     */
     private JSONObject imageTask;
 
     /**
@@ -357,7 +360,9 @@ public class AIGCChannel extends Entity {
         this.lastUnitMetaSn = sn;
     }
 
-    /** 原子占用频道，并在入队前公布图像任务。 */
+    /**
+     * 原子占用频道，并在入队前公布图像任务。
+     */
     public synchronized boolean beginImageTask(long sn, String unit) {
         if (!this.tryStartProcessing()) {
             return false;
@@ -383,7 +388,9 @@ public class AIGCChannel extends Entity {
         return true;
     }
 
-    /** 结果、终态与频道释放一次发布，旧任务回调不能改写新任务。 */
+    /**
+     * 结果、终态与频道释放一次发布，旧任务回调不能改写新任务。
+     */
     public synchronized boolean finishImageTask(long sn, AIGCStateCode state, GeneratingRecord record) {
         if (!this.hasActiveImageTask() || sn != this.lastUnitMetaSn) {
             return false;

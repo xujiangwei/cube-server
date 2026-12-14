@@ -1,169 +1,178 @@
 /**
- * @api {post} /aigc/text2image/:token 文生图异步任务
- * @apiName 文生图异步任务
+ * @apiDefine ImageFileLabel
+ * @apiSuccess {Number} result.images.fileLabel.id 文件标签 ID。
+ * @apiSuccess {String} result.images.fileLabel.domain 文件所属域。
+ * @apiSuccess {String} result.images.fileLabel.fileCode 上传完成的文件码，后续文件接口使用该值。
+ * @apiSuccess {Number} result.images.fileLabel.ownerId 文件所有者的触点 ID。
+ * @apiSuccess {String} result.images.fileLabel.fileName 原始文件名。
+ * @apiSuccess {Number} result.images.fileLabel.fileSize 文件大小，单位：字节。
+ * @apiSuccess {Number} result.images.fileLabel.lastModified 原文件最后修改时间，Unix 毫秒时间戳。
+ * @apiSuccess {Number} result.images.fileLabel.completedTime 上传完成时间，Unix 毫秒时间戳。
+ * @apiSuccess {Number} result.images.fileLabel.expiryTime 文件到期时间，Unix 毫秒时间戳。
+ * @apiSuccess {String} result.images.fileLabel.fileType 文件类型的扩展名，如 png、jpg。
+ * @apiSuccess {String} [result.images.fileLabel.md5] 文件内容的 MD5 摘要。
+ * @apiSuccess {String} [result.images.fileLabel.sha1] 文件内容的 SHA-1 摘要。
+ * @apiSuccess {String} [result.images.fileLabel.fileURL] HTTP 文件访问地址。
+ * @apiSuccess {String} [result.images.fileLabel.fileSecureURL] HTTPS 文件访问地址。
+ * @apiSuccess {String} [result.images.fileLabel.externalURL] 文件的外部来源地址。
+ * @apiSuccess {Object} [result.images.fileLabel.context] 业务自定义键值对象，键为字符串，值可为任意 JSON 值；无固定子字段，例如 {"scene":"inspection"}。
+ */
+
+
+/**
+ * @api {post} /aigc/text2image/:token 文本推理生成图片（执行）
+ * @apiName 文本推理生成图片（执行）
  * @apiGroup Natural_Language_Processing
  * @apiVersion 1.0.0
  *
- * @apiDescription 提交 GeneratingImage 文生图任务。请求只在任务进入 Java service 的单元队列后返回，图片推理在后台执行。
- *                 <p>先用 <code>POST /aigc/channel/{token}</code> 创建频道并指定 <code>unit=GeneratingImage</code>，再提交本接口。频道归属于创建它的用户和 service，后续提交与查询使用该用户的有效 Token。</p>
- *                 <p>HTTP 200 只表示任务已受理。保存 <code>imageTask.sn</code>，用 <code>GET /aigc/channel/{token}?cc={channel}</code> 轮询。频道只展示最近一次图像任务，读取 <code>lastRecord.sn</code> 时必须与提交的 SN 比较。</p>
- *                 <p>轮询返回的 <code>queued</code> 和 <code>running</code> 表示任务仍在处理。<code>succeeded</code> 时从 <code>lastRecord.resultPayload.images[]</code> 读取每张图片的实际 <code>width</code>、<code>height</code> 和 <code>seed</code>，从其 <code>fileLabel</code> 读取文件标签，并使用 <code>fileURL</code> 或 <code>fileSecureURL</code> 下载图片。<code>failed</code> 时读取 <code>imageTask.stateCode</code>，失败任务仍可查询，频道可继续提交下一次任务。</p>
- *                 <p>应答直接返回频道 JSON。顶层 <code>code</code> 为频道码，任务是否成功由 <code>imageTask.status</code> 与 <code>imageTask.stateCode</code> 判断。成功记录中的 <code>answerFileLabels</code> 和兼容字段 <code>fileLabels</code> 均包含相同的图片文件标签。示例中的任务号、文件码、文件大小、时间和访问令牌为示意值，下载地址以实际返回为准。</p>
- *                 <p>Java 等待被中断时会结束 Java 侧等待并发布失败终态，Python 推理遵循自身执行与超时机制。</p>
+ * @apiDescription 提交图片生成任务，请求在任务进入处理队列后立即返回，图片生成在后台进行。
+ *                 <p>先创建频道并在创建时指定文生图单元，再提交本接口。保存应答中的 <code>sn</code>，调用“文本推理生成图片（查询）”读取状态与图片结果。同一时间一个频道只处理一个任务，重复提交返回繁忙。</p>
+ *                 <p>本接口只表示任务已受理，<code>state=7</code> 表示正在处理。图片结果不在本次应答中返回，请用 <code>sn</code> 查询。</p>
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/aigc/text2image/{token}
  *
- * @apiExample {json} 使用 Python 单元默认参数
+ * @apiExample {json} 提交图片生成任务
  *     {
  *         "channel": "mnxRSaLdPuHEVaKA",
- *         "content": "一座被晨雾包围的山间木屋，电影感光线"
- *     }
- *
- * @apiParam {String} token 授权令牌。
- * @apiBody {String} channel 已创建的频道码。创建频道时应指定 <code>unit=GeneratingImage</code>。
- * @apiBody {String} content 非空文生图提示词。
- * @apiBody {String} [unit] 文生图单元，仅支持 <code>GeneratingImage</code>，省略时使用此默认值。
- * @apiBody {Object} [option] 图片生成选项。省略的字段由 Python 单元配置决定，像素总量和模型限制由 Python 校验。
- * @apiBody {Number} [option.width] 图片宽度，正整数，范围为 16 到 2147483647，且必须是 16 的倍数。
- * @apiBody {Number} [option.height] 图片高度，正整数，范围为 16 到 2147483647，且必须是 16 的倍数。
- * @apiBody {Number} [option.numInferenceSteps] 推理步数，正整数，最大为 2147483647。
- * @apiBody {Number} [option.seed] 随机种子，整数范围为 0 到 4294967295。
- *
- * @apiSuccess {String} code 频道代码。
- * @apiSuccess {Boolean} processing 当前频道是否仍在处理图像任务。
- * @apiSuccess {Number} lastMetaSn 最近一次任务序号，与 <code>imageTask.sn</code> 相同。
- * @apiSuccess {Object} imageTask 最近一次图像任务。
- * @apiSuccess {Number} imageTask.sn 本次提交的任务序号。
- * @apiSuccess {String} imageTask.unit 单元名。
- * @apiSuccess {String} imageTask.status 任务状态：<code>queued</code>、<code>running</code>、<code>succeeded</code> 或 <code>failed</code>。
- * @apiSuccess {Number} imageTask.stateCode AIGC 状态码；处理中为 <code>7</code>，成功为 <code>0</code>，失败时为具体失败码。
- * @apiSuccess {Object} [lastRecord] 轮询时返回最近一次成功记录，通过 <code>lastRecord.sn</code> 关联本次任务。
- * @apiSuccess {Object} [lastRecord.resultPayload] Python 返回的图片生成结果，包含模型、图片与完整生效参数。
- * @apiSuccess {Object[]} [lastRecord.resultPayload.images] 图片列表，每项包含 <code>fileLabel</code>、<code>width</code>、<code>height</code> 和 <code>seed</code>。
- * @apiSuccess {Object} [lastRecord.resultPayload.parameters] 推理参数，包含 <code>numInferenceSteps</code>、<code>guidanceScale</code> 和 <code>maxSequenceLength</code>。
- * @apiSuccess {Object[]} [lastRecord.answerFileLabels] 生成图片的文件标签列表。
- * @apiSuccess {Object[]} [lastRecord.fileLabels] 与 <code>answerFileLabels</code> 相同的兼容字段。
- *
- * @apiSuccessExample {json} 受理成功（HTTP 200）
- *     {
- *         "code": "mnxRSaLdPuHEVaKA",
- *         "creationTime": 1797134400000,
- *         "participant": "image-client",
- *         "language": "zh",
- *         "activeTimestamp": 1797134401000,
- *         "rounds": 0,
- *         "processing": true,
- *         "totalQueryWords": 0,
- *         "totalAnswerWords": 0,
- *         "lastMetaSn": 1884444000000000001,
- *         "imageTask": {
- *             "sn": 1884444000000000001,
- *             "unit": "GeneratingImage",
- *             "status": "queued",
- *             "stateCode": 7
+ *         "content": "一座被晨雾包围的山间木屋，电影感光线",
+ *         "option": {
+ *             "width": 1024,
+ *             "height": 1024,
+ *             "numInferenceSteps": 8,
+ *             "seed": 4294967295
  *         }
  *     }
  *
- * @apiError 400 请求体、提示词或图片选项非法。
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiBody {String} channel 承载图片生成任务的频道码。使用频道创建接口以文生图单元创建，后续提交与查询沿用同一频道。
+ * @apiBody {String} content 非空图片描述文本。
+ * @apiBody {String} [unit] 文生图单元，省略时使用默认文生图单元。
+ * @apiBody {Object} [option] 图片生成选项。省略的字段由服务端配置决定，超出服务端限制的取值会被拒绝。
+ * @apiBody {Number} [option.width] 图片宽度，正整数且必须为 16 的倍数。
+ * @apiBody {Number} [option.height] 图片高度，正整数且必须为 16 的倍数。
+ * @apiBody {Number} [option.numInferenceSteps] 推理步数，正整数。
+ * @apiBody {Number} [option.seed] 随机种子，整数范围为 0 到 4294967295。
+ *
+ * @apiSuccess {Number} sn 本次任务的操作序号，用于查询任务状态与结果。
+ * @apiSuccess {Number} state 当前状态码，受理成功时为 <code>7</code>（正在处理）。
+ * @apiSuccess {Number} timestamp 受理时间，Unix 毫秒时间戳。
+ *
+ * @apiSuccessExample {json} 受理成功（HTTP 200）
+ *     {
+ *         "sn": 1884444000000000001,
+ *         "state": 7,
+ *         "timestamp": 1797134401000
+ *     }
+ *
+ * @apiError 400 请求体、图片描述或图片选项非法。
  * @apiError 401 Token 无效、过期或缺失。
  * @apiError 403 Token 不属于该频道。
  * @apiError 404 频道不存在或已经回收。
  * @apiError 429 频道正在处理其他任务。
- * @apiError 503 GeneratingImage 单元、service 或用量服务未就绪。
- * @apiError 504 service 在 30 秒受理窗口内没有返回提交应答。
- *
- * @apiExample {url} 轮询频道
- *     http://211.157.179.37:7010/aigc/channel/{token}?cc=mnxRSaLdPuHEVaKA
- *
- * @apiSuccessExample {json} 轮询得到成功结果（HTTP 200）
- *     {
- *         "code": "mnxRSaLdPuHEVaKA",
- *         "creationTime": 1797134400000,
- *         "participant": "image-client",
- *         "language": "zh",
- *         "activeTimestamp": 1797134424500,
- *         "rounds": 1,
- *         "processing": false,
- *         "totalQueryWords": 18,
- *         "totalAnswerWords": 6,
- *         "lastMetaSn": 1884444000000000001,
- *         "imageTask": {
- *             "sn": 1884444000000000001,
- *             "unit": "GeneratingImage",
- *             "status": "succeeded",
- *             "stateCode": 0
- *         },
- *         "lastRecord": {
- *             "sn": 1884444000000000001,
- *             "unit": "GeneratingImage",
- *             "query": "一座被晨雾包围的山间木屋，电影感光线",
- *             "answer": "已生成图片。",
- *             "thought": "",
- *             "resultPayload": {
- *                 "model": "TextToImage",
- *                 "images": [
- *                     {
- *                         "width": 1024,
- *                         "height": 1024,
- *                         "seed": 4294967295,
- *                         "fileLabel": {
- *                             "id": 1884444000000000002,
- *                             "domain": "example.com",
- *                             "fileCode": "GrzovpqsuCvCHatmTRmoPMvlSKqyfJCpkcFvKVcbcLxIWOevIfLLVxRmvwGwgxFW",
- *                             "ownerId": 10001,
- *                             "fileName": "generated.png",
- *                             "fileSize": 1248392,
- *                             "lastModified": 1797134423500,
- *                             "completedTime": 1797134424000,
- *                             "expiryTime": 1797220824000,
- *                             "fileType": "png",
- *                             "fileURL": "http://211.157.179.37:7010/filestorage/file/?fc=GrzovpqsuCvCHatmTRmoPMvlSKqyfJCpkcFvKVcbcLxIWOevIfLLVxRmvwGwgxFW&type=png&token={token}",
- *                             "fileSecureURL": "https://211.157.179.37:7017/filestorage/file/?fc=GrzovpqsuCvCHatmTRmoPMvlSKqyfJCpkcFvKVcbcLxIWOevIfLLVxRmvwGwgxFW&type=png&token={token}"
- *                         }
- *                     }
- *                 ],
- *                 "parameters": {
- *                     "numInferenceSteps": 8,
- *                     "guidanceScale": 1.0,
- *                     "maxSequenceLength": 512
- *                 }
- *             },
- *             "answerFileLabels": [
- *                 {
- *                     "id": 1884444000000000002,
- *                     "domain": "example.com",
- *                     "fileCode": "GrzovpqsuCvCHatmTRmoPMvlSKqyfJCpkcFvKVcbcLxIWOevIfLLVxRmvwGwgxFW",
- *                     "ownerId": 10001,
- *                     "fileName": "generated.png",
- *                     "fileSize": 1248392,
- *                     "lastModified": 1797134423500,
- *                     "completedTime": 1797134424000,
- *                     "expiryTime": 1797220824000,
- *                     "fileType": "png",
- *                     "fileURL": "http://211.157.179.37:7010/filestorage/file/?fc=GrzovpqsuCvCHatmTRmoPMvlSKqyfJCpkcFvKVcbcLxIWOevIfLLVxRmvwGwgxFW&type=png&token={token}",
- *                     "fileSecureURL": "https://211.157.179.37:7017/filestorage/file/?fc=GrzovpqsuCvCHatmTRmoPMvlSKqyfJCpkcFvKVcbcLxIWOevIfLLVxRmvwGwgxFW&type=png&token={token}"
- *                 }
- *             ],
- *             "fileLabels": [
- *                 {
- *                     "id": 1884444000000000002,
- *                     "domain": "example.com",
- *                     "fileCode": "GrzovpqsuCvCHatmTRmoPMvlSKqyfJCpkcFvKVcbcLxIWOevIfLLVxRmvwGwgxFW",
- *                     "ownerId": 10001,
- *                     "fileName": "generated.png",
- *                     "fileSize": 1248392,
- *                     "lastModified": 1797134423500,
- *                     "completedTime": 1797134424000,
- *                     "expiryTime": 1797220824000,
- *                     "fileType": "png",
- *                     "fileURL": "http://211.157.179.37:7010/filestorage/file/?fc=GrzovpqsuCvCHatmTRmoPMvlSKqyfJCpkcFvKVcbcLxIWOevIfLLVxRmvwGwgxFW&type=png&token={token}",
- *                     "fileSecureURL": "https://211.157.179.37:7017/filestorage/file/?fc=GrzovpqsuCvCHatmTRmoPMvlSKqyfJCpkcFvKVcbcLxIWOevIfLLVxRmvwGwgxFW&type=png&token={token}"
- *                 }
- *             ],
- *             "timestamp": 1797134424498
- *         }
- *     }
+ * @apiError 502 服务应答结构错误。
+ * @apiError 503 文生图单元或服务未就绪。
+ * @apiError 504 服务在受理窗口内没有返回应答。
  *
  */
 
+
+/**
+ * @api {get} /aigc/text2image/:token 文本推理生成图片（查询）
+ * @apiName 文本推理生成图片（查询）
+ * @apiGroup Natural_Language_Processing
+ * @apiVersion 1.0.0
+ *
+ * @apiDescription 使用执行接口返回的 <code>sn</code> 查询图片生成任务。<code>state=7</code> 时稍后重查，<code>0</code> 时从 <code>result</code> 读取生成结果，其他值按下方状态说明处理。
+ *                 <p>结果为一次性固化：任务完成后再次查询仍返回同一结果，请保存 <code>sn</code> 而不是重复提交获取进度。</p>
+ *                 <p><code>result.images[]</code> 给出每张图片的实际尺寸、随机种子与文件标签。通过文件标签的 <code>fileURL</code> 或 <code>fileSecureURL</code> 下载图片，也可使用文件下载接口并传入 <code>fileCode</code>。</p>
+ *
+ * @apiExample {url} 示例 URL
+ *     http://211.157.179.37:7010/aigc/text2image/{token}?sn=1884444000000000001
+ *
+ * @apiParam {String} token 授权令牌。
+ *
+ * @apiQuery {Number} sn 执行接口返回的操作序号。
+ *
+ * @apiSuccess {Number} sn 本次任务的操作序号，与查询参数一致。
+ * @apiSuccess {Number} state 当前状态的状态码。相关状态码如下：
+ *                            <p><code>0</code>：<span class="default-value">已完成</span></p>
+ *                            <p><code>7</code>：<span class="default-value">正在处理</span></p>
+ *                            <p><code>8</code>：<span class="default-value">正在推理</span></p>
+ *                            <p><code>9</code>：<span class="default-value">发生故障</span></p>
+ *                            <p><code>12</code>：<span class="default-value">操作已中断</span></p>
+ *                            <p><code>24</code>：<span class="default-value">无效的数据</span></p>
+ *                            <p><code>25</code>：<span class="default-value">无法进行的操作</span></p>
+ *                            <p><code>27</code>：<span class="default-value">操作已停止</span></p>
+ *                            <p><code>31</code>：<span class="default-value">单元故障</span></p>
+ *                            <p><code>35</code>：<span class="default-value">处理超时</span></p>
+ * @apiSuccess {Number} timestamp 受理时间，Unix 毫秒时间戳。
+ * @apiSuccess {Object} [result] 图片生成结果。仅 <code>state=0</code> 时返回。
+ * @apiSuccess {Number} result.sn 生成记录序号。
+ * @apiSuccess {String} result.content 本次任务提交的图片描述文本。
+ * @apiSuccess {String} result.answer 结果说明文本。
+ * @apiSuccess {String} result.unit 处理该任务的单元名。
+ * @apiSuccess {Object[]} result.images 生成的图片列表，每项包含尺寸、随机种子与文件标签。
+ * @apiSuccess {Number} result.images.width 图片宽度，单位：像素。
+ * @apiSuccess {Number} result.images.height 图片高度，单位：像素。
+ * @apiSuccess {Number} result.images.seed 本次生成使用的随机种子。
+ * @apiUse ImageFileLabel
+ * @apiSuccess {Object} result.parameters 本次生成实际生效的参数。
+ * @apiSuccess {Number} result.parameters.numInferenceSteps 实际使用的推理步数。
+ * @apiSuccess {Number} result.parameters.guidanceScale 实际使用的引导系数。
+ * @apiSuccess {Number} result.parameters.maxSequenceLength 实际使用的最大序列长度。
+ * @apiSuccess {Number} result.timestamp 结果生成时间，Unix 毫秒时间戳。
+ *
+ * @apiSuccessExample {json} 正在处理（HTTP 200）
+ *     {
+ *         "sn": 1884444000000000001,
+ *         "state": 7,
+ *         "timestamp": 1797134401000
+ *     }
+ *
+ * @apiSuccessExample {json} 生成成功（HTTP 200）
+ *     {
+ *         "sn": 1884444000000000001,
+ *         "state": 0,
+ *         "timestamp": 1797134401000,
+ *         "result": {
+ *             "sn": 1884444000000000002,
+ *             "content": "一座被晨雾包围的山间木屋，电影感光线",
+ *             "answer": "已生成图片。",
+ *             "unit": "GeneratingImage",
+ *             "images": [
+ *                 {
+ *                     "width": 1024,
+ *                     "height": 1024,
+ *                     "seed": 4294967295,
+ *                     "fileLabel": {
+ *                         "id": 1884444000000000003,
+ *                         "domain": "example.com",
+ *                         "fileCode": "GrzovpqsuCvCHatmTRmoPMvlSKqyfJCpkcFvKVcbcLxIWOevIfLLVxRmvwGwgxFW",
+ *                         "ownerId": 10001,
+ *                         "fileName": "generated.png",
+ *                         "fileSize": 1248392,
+ *                         "lastModified": 1797134423500,
+ *                         "completedTime": 1797134424000,
+ *                         "expiryTime": 1797220824000,
+ *                         "fileType": "png",
+ *                         "fileURL": "http://211.157.179.37:7010/filestorage/file/?fc=GrzovpqsuCvCHatmTRmoPMvlSKqyfJCpkcFvKVcbcLxIWOevIfLLVxRmvwGwgxFW&type=png&token={token}",
+ *                         "fileSecureURL": "https://211.157.179.37:7017/filestorage/file/?fc=GrzovpqsuCvCHatmTRmoPMvlSKqyfJCpkcFvKVcbcLxIWOevIfLLVxRmvwGwgxFW&type=png&token={token}"
+ *                     }
+ *                 }
+ *             ],
+ *             "parameters": {
+ *                 "numInferenceSteps": 8,
+ *                 "guidanceScale": 1.0,
+ *                 "maxSequenceLength": 512
+ *             },
+ *             "timestamp": 1797134424500
+ *         }
+ *     }
+ *
+ * @apiError 401 Token 无效、过期或缺失。
+ * @apiError 403 缺少操作序号或序号格式错误。
+ * @apiError 404 操作序号不存在或任务已过期。
+ *
+ */

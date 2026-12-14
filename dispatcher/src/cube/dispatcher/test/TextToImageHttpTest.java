@@ -37,6 +37,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /** 经真实 HTTP handler 验证文生图受理、错误映射及能力归属路由。 */
 public final class TextToImageHttpTest {
     private static final String TOKEN = "0123456789abcdef0123456789abcdef";
+    private static final long TASK_SN = 1884444000000000001L;
     private static int assertions;
 
     public static void main(String[] args) throws Exception {
@@ -84,6 +85,7 @@ public final class TextToImageHttpTest {
 
     private static void testHttp() throws Exception {
         AtomicReference<Packet> last = new AtomicReference<>();
+        java.util.concurrent.atomic.AtomicBoolean imageDone = new java.util.concurrent.atomic.AtomicBoolean(false);
         Performer performer = new Performer(new Nucleus()) {
             final HttpServer http = new HttpServer();
             @Override public HttpServer getHttpServer() { return http; }
@@ -119,11 +121,16 @@ public final class TextToImageHttpTest {
                 if (channel.equals("InvalidReply")) return new Packet(packet.sn, packet.name, new JSONObject().put("code", 0)).toDialect();
                 AIGCStateCode state = AIGCStateCode.valueOf(channel);
                 if (AIGCAction.GetChannelInfo.name.equals(packet.name) && state == AIGCStateCode.Ok) {
-                    return reply(packet, state, completedChannel());
+                    if (imageDone.get()) return reply(packet, state, completedChannel());
+                    JSONObject pending = new JSONObject().put("code", "image-channel")
+                            .put("imageTask", new JSONObject().put("sn", TASK_SN)
+                                    .put("unit", "GeneratingImage").put("status", "running")
+                                    .put("stateCode", AIGCStateCode.Processing.code));
+                    return reply(packet, state, pending);
                 }
                 JSONObject data = new JSONObject().put("code", "image-channel").put("creationTime", 1).put("participant", "user")
-                        .put("processing", true).put("lastMetaSn", 123L).put("authToken", new JSONObject())
-                        .put("imageTask", new JSONObject().put("sn", 123L).put("unit", "GeneratingImage")
+                        .put("processing", true).put("lastMetaSn", TASK_SN).put("authToken", new JSONObject())
+                        .put("imageTask", new JSONObject().put("sn", TASK_SN).put("unit", "GeneratingImage")
                                 .put("status", "queued").put("stateCode", AIGCStateCode.Processing.code));
                 return reply(packet, state, data);
             }
@@ -143,10 +150,17 @@ public final class TextToImageHttpTest {
             String chat = root + "/aigc/chat/" + TOKEN;
             JSONObject body = new JSONObject().put("channel", "Ok").put("content", "prompt");
             JSONObject accepted = request(dedicated, body.toString(), 200);
-            check(accepted.getBoolean("processing") && accepted.getLong("lastMetaSn") == 123
-                    && accepted.getJSONObject("imageTask").getLong("sn") == 123 && !accepted.has("authToken"), "accepted business JSON");
+            long sn = accepted.getLong("sn");
+            check(sn > 0 && accepted.getInt("state") == AIGCStateCode.Processing.code
+                    && accepted.getLong("timestamp") > 0 && !accepted.has("result")
+                    && !accepted.has("imageTask") && !accepted.has("authToken"), "execution returns queryable handle");
             check(last.get().data.getString("unit").equals("GeneratingImage")
                     && last.get().data.getJSONObject("option").length() == 0, "default unit and omitted options reach service");
+
+            JSONObject pendingQuery = request(dedicated + "?sn=" + sn, null, 200);
+            check(pendingQuery.getLong("sn") == sn
+                    && pendingQuery.getInt("state") == AIGCStateCode.Processing.code
+                    && !pendingQuery.has("result"), "query while processing stays pending");
             body.put("unit", "GeneratingImage").put("option", new JSONObject().put("width", 1024)
                     .put("height", 768).put("numInferenceSteps", 8).put("seed", 4294967295L));
             request(chat, body.toString(), 200);
@@ -182,6 +196,7 @@ public final class TextToImageHttpTest {
                 error(endpoint, body.put("channel", "NoOwner").toString(), 404, AIGCStateCode.NotFound);
                 error(endpoint, body.put("channel", "Unavailable").toString(), 503, AIGCStateCode.UnitNoReady);
             }
+            imageDone.set(true);
             String query = root + "/aigc/channel/" + TOKEN;
             JSONObject completed = request(query + "?cc=Ok", null, 200);
             JSONObject record = completed.getJSONObject("lastRecord");
@@ -203,9 +218,33 @@ public final class TextToImageHttpTest {
                     && record.getJSONArray("answerFileLabels").getJSONObject(0).getString("fileURL").equals(fileURL)
                     && record.getJSONArray("fileLabels").getJSONObject(0).getString("fileURL").equals(fileURL),
                     "completed HTTP response retains usable nested and attachment file URLs");
+
+            JSONObject completedQuery = request(dedicated + "?sn=" + sn, null, 200);
+            check(completedQuery.getLong("sn") == sn && completedQuery.getInt("state") == AIGCStateCode.Ok.code
+                    && completedQuery.getLong("timestamp") > 0, "query resolves handle to terminal state");
+            JSONObject queryResult = completedQuery.getJSONObject("result");
+            check(queryResult.getLong("sn") == TASK_SN && queryResult.getString("content").equals("prompt")
+                    && queryResult.getString("answer").equals("已生成图片。")
+                    && queryResult.getString("unit").equals("GeneratingImage")
+                    && queryResult.getLong("timestamp") > 0, "result exposes developer-facing task fields only");
+            JSONObject queryImage = queryResult.getJSONArray("images").getJSONObject(0);
+            check(queryImage.getLong("seed") == 4294967295L && queryImage.getInt("width") == 1024
+                    && queryImage.getInt("height") == 768
+                    && queryResult.getJSONObject("parameters").getInt("numInferenceSteps") == 8,
+                    "result retains actual image parameters");
+            check(!queryResult.has("processing") && !queryResult.has("lastMetaSn")
+                    && !queryResult.has("imageTask") && !queryResult.has("resultPayload")
+                    && !queryResult.has("authToken") && !queryResult.has("rounds"),
+                    "result hides channel and backend fields");
+            check(queryImage.getJSONObject("fileLabel").getString("fileURL").equals(fileURL),
+                    "result file label keeps usable download URL");
+
             error(query, null, 400, AIGCStateCode.InvalidParameter);
             error(query + "?cc=InconsistentToken", null, 403, AIGCStateCode.InconsistentToken);
             error(query + "?cc=NotFound", null, 404, AIGCStateCode.NotFound);
+            statusError(dedicated, 403);
+            statusError(dedicated + "?sn=not-a-number", 403);
+            statusError(dedicated + "?sn=99999999", 404);
             JSONObject createBody = new JSONObject().put("participant", "Ok").put("unit", " GeneratingImage ");
             Thread.sleep(60);
             JSONObject created = request(query, createBody.toString(), 200);
@@ -259,6 +298,11 @@ public final class TextToImageHttpTest {
     private static void error(String url, String body, int status, AIGCStateCode code) throws Exception {
         JSONObject error = request(url, body, status).getJSONObject("error");
         check(error.getInt("state") == status && error.getInt("code") == code.code, "HTTP preserves AIGC error " + code);
+    }
+
+    private static void statusError(String url, int status) throws Exception {
+        JSONObject error = request(url, null, status).getJSONObject("error");
+        check(error.getInt("state") == status, "HTTP error state matches " + status);
     }
 
     private static JSONObject request(String url, String body, int status) throws Exception {

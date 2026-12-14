@@ -37,7 +37,7 @@ public class ModelConfig implements JSONable {
     /**
      * 文生图单元名称列表。
      */
-    public final static String[] TEXT_TO_IMAGE_UNIT = new String[]{GENERATING_IMAGE_UNIT};
+    public final static String TEXT_TO_IMAGE_UNIT = GENERATING_IMAGE_UNIT;
 
     /**
      * 默认文本生成单元名。
@@ -186,12 +186,7 @@ public class ModelConfig implements JSONable {
      * @return 处理结果。
      */
     public static boolean isTextToImageUnit(String unitName) {
-        for (String name : TEXT_TO_IMAGE_UNIT) {
-            if (name.equalsIgnoreCase(unitName)) {
-                return true;
-            }
-        }
-        return false;
+        return TEXT_TO_IMAGE_UNIT.equalsIgnoreCase(unitName) || GENERATING_IMAGE_UNIT.equalsIgnoreCase(unitName);
     }
 
     /**
