@@ -17,10 +17,10 @@
  *                 <tr><td>OmniMultimodal</td><td>围绕一张或多张图片提问、比较变化或整理记录。例如对比基准图与待检图，判断地面是否出现疑似水渍或油渍。</td><td>answer 中的回答。</td></tr>
  *                 </tbody></table></div>
  *                 <p>REST 应答的文字字段为 <code>answer</code>。绘制目标框、定位点时读取 <code>resultPayload</code>，坐标以原图像素为单位，缩放显示时按返回的 width、height 换算。空 refs 表示没有返回目标位置；OCR、问答等任务仍可在 answer 中返回文字。计数结果由 answer 描述，不提供独立的 count 字段。</p>
- *                 <p>扩展参数统一放在 <code>option.parameters</code>；仅支持新任务名和字段结构，旧的 detect、ground_gui、平铺 lang/mode 等字段会被拒绝。GUI 定位选择 <code>task="gui_grounding"</code>：parameters.outputType 默认为 box，从 refs[].boxes 读取边界框；设为 point 时从 refs[].points 读取定位点。接口只返回位置，不执行界面操作。</p>
+ *                 <p>扩展参数统一放在 <code>input.option.parameters</code>，字段须符合所选模型和任务的要求。GUI 定位使用 <code>task="gui_grounding"</code>。parameters.outputType 默认为 box，从 refs[].boxes 读取边界框。设为 point 时从 refs[].points 读取定位点。</p>
  *                 <p>区域描述与 OCR 应同时提供 bboxList 和从 0 开始的 targetRegionIndexes；vqa 直接对整图提问，省略这两个字段。只发送所选模型和任务支持的选项。下方应答展示代表性结果，文字与坐标以实际输入为准。</p>
- *                 <p>OmniVL 图片理解可传一张或多张图片。数组元素可以混用已上传的文件码和服务端可访问的 HTTP(S) 图片 URL。有顺序的任务按编号在 content 中引用，例如“比较图 1 和图 2”。默认每个图片文件不超过 512 MiB，单次请求全部图片合计不超过 33177600 源像素。HTTP(S) URL 还受文件存储的 50 MiB 下载上限约束。</p>
- *                 <p>OmniVL 视频默认限制为 512 MiB、3600 秒、源画面不超过 33177600 像素（例如 7680×4320）；视频须有可用视频轨道和有限正时长。默认最多抽取 32 帧，保持比例缩小至不超过 1280×720，不放大；探测与解码共用默认 30 秒时限。限制由服务提供方配置，不能通过 option.parameters 调整。文件不符时压缩、裁剪或转码后重新上传；资源繁忙时稍后重试。文件码及 URL 下载得到的视频同样适用这些限制。</p>
+ *                 <p>OmniVL 图片理解可传一张或多张图片。数组元素可以混用已上传的文件码和服务端可访问的 HTTP(S) 图片 URL。有顺序的任务按编号在 content 中引用，例如“比较图 1 和图 2”。默认每个图片文件不超过 512 MiB，单次请求全部图片合计不超过 33177600 源像素。使用 HTTP(S) URL 时，文件还须符合 50 MiB 的下载上限。</p>
+ *                 <p>OmniVL 视频默认限制为 512 MiB、3600 秒、源画面不超过 33177600 像素（例如 7680×4320）。视频须有可播放的视频轨道且时长大于零。分析画面默认不超过 1280×720，视频分析覆盖选取的画面。实际限制以服务提供方公布的范围为准，文件码和 URL 两种方式适用相同限制。文件超出限制时压缩、裁剪或转码后重新上传，服务繁忙时稍后重试。</p>
  *                 <p>可选字段可直接省略；显式 null、未知字段或不适用于所选任务的字段会被拒绝。非空 history 仅适用于 OmniMultimodal；该模型支持纯文字对话，content 和 files 至少一项非空。其余模型的同步分析必须提供媒体文件。同步分析的 output 应省略或为 {}。</p>
  *
  * @apiExample {url} 示例 URL
@@ -384,7 +384,7 @@
  *
  * @apiSuccess {Number} sn 本次请求的流水号。
  * @apiSuccess {Number} timestamp 本次请求的时间戳（毫秒）。
- * @apiSuccess {String} unit 指定多模态单元。
+ * @apiSuccess {String} unit 本次任务使用的多模态模型名称。
  * @apiSuccess {String} answer 多模态模型生成的文本内容。
  * @apiSuccess {String} thought 多模态模型生成的思路。
  * @apiSuccess {Object} [resultPayload] 结构化结果；定位任务返回图片尺寸及目标位置，纯文字任务可能为空对象或省略。
@@ -661,11 +661,11 @@
  *
  * @apiError 400 请求体格式错误、缺少必填字段或输入无效。检查 channel、input、任务参数及文件。
  * @apiError 401 令牌缺失、无效或设备信息不匹配。检查令牌及关联的设备请求头。
- * @apiError 403 请求令牌与上游预期的令牌不一致。
- * @apiError 404 上游找不到指定资源。
- * @apiError 502 上游单元执行失败或返回无效响应。
- * @apiError 503 频道正在处理请求、单元繁忙或未就绪，或者用量服务不可用。
- * @apiError 504 上游请求超时。
+ * @apiError 403 请求令牌与所访问资源的授权信息不匹配。
+ * @apiError 404 指定资源不存在。
+ * @apiError 502 分析失败或返回的数据无效。
+ * @apiError 503 频道正忙或分析服务暂不可用，可稍后重试。
+ * @apiError 504 请求超时。
  * @apiError {Object} error 错误详情。
  * @apiError {Number} error.state HTTP 状态码。
  * @apiError {Number} error.code Cube 状态码。
@@ -686,16 +686,16 @@
  *                 <tr><td>OmniPerception</td><td>在监控中查找符合描述的目标，命中后查看对应图片。例如发现通道内的堆放物时把画面发给值班人员复核。</td><td>提供非空 content 和 HTTP(S) output.url。task 支持 detection、grounding_single、reasoning_detection、counting。</td><td>命中目标时向 output.url POST image/png。从 PNG 的 vlm_meta 读取 JSON。</td></tr>
  *                 <tr><td>OmniVL</td><td>持续查看视频中的活动并生成文字记录。例如分段记录出入口的人员和车辆活动。</td><td>使用 content 描述关注内容。建议显式提供 output.url。</td><td>向 output.url POST application/json，按片段返回文字 response。</td></tr>
  *                 </tbody></table></div>
- *                 <p>接入顺序：start 后保存 <code>resultPayload.streamId</code> → status 确认运行状态 → 接收结果 → 按需 update 提示词 → stop → 继续 status，直到 stopped 或 failed。启动返回 starting 只表示已创建会话，stopping 表示仍在停止。不要用未收到回调判断会话是否结束；检查 status、lastError 和回调计数。sn 是本次请求的流水号，不能代替字符串 streamId。</p>
+ *                 <p>使用 start 启动会话后，保存 <code>resultPayload.streamId</code>，用 status 确认运行状态并接收结果。需要更改提示词时使用 update，结束时使用 stop，并继续查询 status 直到 stopped 或 failed。启动返回 starting 表示会话已创建，stopping 表示仍在停止。通过 status、lastError 和回调计数确认会话进度。sn 是本次请求的流水号，后续会话操作须使用字符串 streamId。</p>
  *                 <p>成功查询会话时返回 HTTP 200。用 <code>resultPayload.status</code> 判断会话状态，已结束的会话可用 <code>stopReason</code> 查看结束原因。</p>
- *                 <p>会话创建后即按 <code>idleTimeoutSeconds</code> 计时，RTSP 探测和首帧等待计入该时限。收到完整帧后从最近一次收帧时间起算，重连期间沿用当前的起算时间。</p>
+ *                 <p>会话创建后即按 <code>idleTimeoutSeconds</code> 计时，首次画面等待计入该时限。收到完整帧后从最近一次收帧时间起算，重连期间沿用当前的起算时间。</p>
  *                 <p>后续操作使用创建会话的用户身份、频道和模型，同一频道按顺序发送请求。status、stop 的 content 可省略或传空字符串，files/history 可省略或传 []；OmniVL、OmniPerception 的 update 用非空 content 替换提示词。启动时 option 使用 operation、task 和 output 对象，output 中使用 url、headers、intervalSeconds；控制请求的 option 仅使用 operation、streamId。流请求 parameters 仅接受空对象；控制请求不能携带 task、parameters 或 output。更新后用 queryVersion、activeQueryVersion 判断新提示词是否已应用。</p>
  *                 <p>OmniVL 的 JSON 回调包含 sequence、streamId、queryVersion、response、timestamp、timeRange 和 performance；timeRange 的 Offset 为秒，Timestamp 为毫秒，performance.elapsed 为表示毫秒数的字符串。按 (streamId, sequence) 去重，用 queryVersion 识别该片段实际使用的提示词。非空短回答会保留；空回答按分析失败处理，不能理解为“无变化”。推理成功不等于 HTTP 投递成功，应结合 processedSegments、successfulCallbacks 和 callbackFailures 判断。</p>
- *                 <p>OmniPerception 仅在返回非空目标框时发送 PNG；未命中时推理结束后至少等待 1 秒再检测，命中后至少等待 intervalSeconds 秒，HTTP 应答耗时不延长此间隔。回调 PNG 是经采样、按预算缩放的分析画面，默认不超过 1920×1080，不放大；resultPayload.width/height 和框坐标对应这张 PNG。接收端按二进制读取图片，vlm_meta 为 UTF-8 JSON，含 eventId、streamId、queryVersion、timestamp、task、prompt、response、resultPayload、performance。以 X-VLM-Event-Id 或元数据中的 eventId 去重；默认超过 20 MiB 的 PNG 不推送，实际限额由服务提供方配置。</p>
- *                 <p>OmniVL 与 OmniPerception 在结果准备完成后立即异步提交 HTTP 回调，每个 streamId 同时最多一个在途 HTTP 请求，并保留最新待发送结果。新结果取消旧请求及其重试，关闭旧连接后发送当前结果，未发送的中间结果可能被覆盖。stop 取消未完成回调；OmniPerception 的 update 也会取消旧提示词版本的回调。回调不保证逐条送达或重启后补发；sequence 可不连续，未收到回调时应查询状态。关闭连接不能撤回接收端已执行的业务。</p>
- *                 <p>接收端成功保存并完成去重后返回 2xx。两类 HTTP 回调默认每次尝试总时限 10 秒、最多尝试 3 次（含首次），实际值由服务提供方配置；时限覆盖 DNS、连接、TLS、上传及响应头。仅网络错误、408、429、5xx 重试；不跟随重定向，不读取响应体。重复投递沿用同一片段标识。pendingCallbacks 表示尚未完成的回调数；supersededCallbacks 记录被新结果替代或因 Perception 更新提示词而失效的回调，cancelledCallbacks 记录停止取消的回调，与 callbackFailures 分开统计。</p>
- *                 <p>OmniVL 的 paused 是可恢复状态：pauseReason=accountingUnavailable 表示用量服务暂不可用，暂停新的推理并重试用量处理；已完成的 HTTP 结果可先发出。没有配置任何 HTTP 回调且服务事件投递失败时，pauseReason=deliveryUnavailable，保留并重试同一个结果，不重复推理；pendingResults 为 1。恢复后继续运行；stop 会取消内存中待投递结果。客户端继续 status，并结合 lastError 判断是否需要联系服务提供方。</p>
- *                 <p>视频按服务端预算采样、等比例缩放，积压时可丢弃旧片段或新采样帧；用 droppedSegments、droppedFrames 观察，不能假定全帧覆盖。OmniVL 默认分析画面不超过 1280×720。stop 后资源和在途推理仍可能释放中，继续查询终态。下方示例展示会话控制与两类回调。</p>
+ *                 <p>OmniPerception 在检测到目标框时发送 PNG。未命中时分析结束后至少等待 1 秒再检测，命中后至少等待 intervalSeconds 秒，HTTP 应答耗时不延长此间隔。回调 PNG 为分析画面，默认不超过 1920×1080，resultPayload.width/height 和框坐标对应这张 PNG。接收端按二进制读取图片，vlm_meta 为 UTF-8 JSON，含 eventId、streamId、queryVersion、timestamp、task、prompt、response、resultPayload、performance。以 X-VLM-Event-Id 或元数据中的 eventId 去重。默认超过 20 MiB 的 PNG 无法推送，实际限额以服务提供方公布的值为准。</p>
+ *                 <p>OmniVL 与 OmniPerception 通过 HTTP 回调异步发送结果。发送期间优先保留最新结果，中间结果可能被替代，sequence 可能不连续。stop 后尚未完成的回调会取消，OmniPerception 的 update 也会使此前提示词对应的待发送结果失效。回调可能重复投递，服务重启后不补发，未收到回调时应查询会话状态。停止或更新会话后，接收端已处理的回调仍然有效。</p>
+ *                 <p>接收端成功保存并完成去重后返回 2xx。两类 HTTP 回调默认每次尝试总时限 10 秒、最多尝试 3 次（含首次），实际值以服务提供方公布的策略为准。仅网络错误、408、429、5xx 触发重试，重复投递沿用同一片段标识。接收地址应直接返回响应，避免重定向。pendingCallbacks 表示尚未完成的回调数，supersededCallbacks 表示被新结果替代或因 Perception 更新提示词而失效的回调数，cancelledCallbacks 表示因停止而取消的回调数，callbackFailures 表示投递失败的结果数。</p>
+ *                 <p>OmniVL 返回 paused 时会自动尝试恢复。pauseReason=accountingUnavailable 表示用量处理暂不可用，pauseReason=deliveryUnavailable 表示结果暂时无法送达。客户端继续查询 status 并检查 lastError，持续未恢复时联系服务提供方。stop 会取消尚未送达的结果。</p>
+ *                 <p>视频分析覆盖采样画面，可能跳过部分片段或帧，可通过 droppedSegments、droppedFrames 查看数量。OmniVL 默认分析画面不超过 1280×720。调用 stop 后继续查询状态，直到 stopped 或 failed。下方示例展示会话控制与两类回调。</p>
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/multimodal/stream/{token}
@@ -871,29 +871,29 @@
  *
  * @apiBody {String} channel 通道的频道码。
  * @apiBody {Object} input 多模态输入信息。
- * @apiBody {String} input.unit 指定使用的多模态单元名称。<br/><code>OmniGround</code> - 流式分类。<br/><code>OmniVL</code> - 流式自然语言推理。<br/><code>OmniPerception</code> - 命中分析画面 PNG 回调。
+ * @apiBody {String} input.unit 多模态模型名称。<br/><code>OmniGround</code> - 实时目标定位与画面输出。<br/><code>OmniVL</code> - 视频内容理解与文字回调。<br/><code>OmniPerception</code> - 目标检测与 PNG 回调。
  * @apiBody {String} [input.content] 提示词，省略时为 ""。OmniPerception 的 start、update 必须非空；OmniVL 的 update 必须非空；status、stop 应省略或为空字符串。
  * @apiBody {String[]} [input.files] 启动时填写且仅填写一个 RTSP(S) 地址；status、update、stop 时应省略或传空数组 []。
  * @apiBody {Object[]} [input.history] 流式请求只能省略或传 []，不支持非空对话历史。
  * @apiBody {Object} input.option 流式任务的选项。
  * @apiBody {String} [input.option.operation=start] RTSP 输入省略时为 start，其他输入省略时为 analyze。start 创建会话；status 查询状态；stop 停止会话；OmniVL、OmniPerception 还支持 update 替换提示词。status、update、stop 必须显式指定 operation 和 streamId，files/history 省略或传 []。
- * @apiBody {Object} [input.option.output] 仅用于 start 的输出配置；不再支持平铺的 callbackUrl、callbackHeaders、outputUrl。
- * @apiBody {String} [input.option.output.url] OmniGround 启动必填 RTSP 输出地址；OmniPerception 启动必填 HTTP(S) PNG 回调地址；OmniVL 可选 HTTP(S) JSON 回调地址，省略时使用静态配置及服务事件通道。
- * @apiBody {Object} [input.option.output.headers] OmniVL、OmniPerception 的回调请求头，键和值均为字符串且禁止换行，例如 {"Authorization":"Bearer receiver-token"}。键使用合法 HTTP 头名称。Content-Type 由服务设置，OmniPerception 的 X-VLM-Event-Id 也由服务设置；OmniVL 的同名自定义头覆盖服务端静态配置。
+ * @apiBody {Object} [input.option.output] start 的结果接收配置，按模型填写 url、headers 和 intervalSeconds。
+ * @apiBody {String} [input.option.output.url] OmniGround 启动必填 RTSP 输出地址。OmniPerception 启动必填 HTTP(S) PNG 回调地址。OmniVL 可选 HTTP(S) JSON 回调地址，省略时使用服务提供方约定的默认接收方式，接入时建议显式填写回调地址。
+ * @apiBody {Object} [input.option.output.headers] OmniVL、OmniPerception 的回调请求头，键和值均为字符串且禁止换行，例如 {"Authorization":"Bearer receiver-token"}。键使用合法 HTTP 头名称。Content-Type 和 OmniPerception 的 X-VLM-Event-Id 由服务设置。OmniVL 的自定义请求头优先于同名默认请求头。
  * @apiBody {Object} [input.option.parameters] 仅 start 可省略或传 {}，不支持请求级采样、分辨率或推理参数；status、update、stop 禁止携带。
  * @apiBody {String} [input.option.task] OmniGround 仅 detection；OmniVL 仅 understanding；OmniPerception 支持 detection、grounding_single、reasoning_detection、counting，默认 detection；启动后不可修改。
- * @apiBody {Number} [input.option.output.intervalSeconds] <code>OmniPerception</code> 的回调间隔，不小于 1 的整数；省略时使用静态配置，只可在启动时指定。
+ * @apiBody {Number} [input.option.output.intervalSeconds] <code>OmniPerception</code> 命中目标后的检测间隔，单位为秒，须为不小于 1 的整数。省略时使用服务默认值，可在启动时指定。
  * @apiBody {String} [input.option.streamId] 启动任务时返回的 ID；查询、更新和停止时必填。
  *
  * @apiSuccess {Number} sn 本次请求的流水号。
  * @apiSuccess {Number} timestamp 本次请求的时间戳（毫秒）。
- * @apiSuccess {String} unit 本次任务使用的多模态单元名称。
+ * @apiSuccess {String} unit 本次任务使用的多模态模型名称。
  * @apiSuccess {String} answer 多模态模型生成的文本内容。流式任务的启动/停止应答中为空字符串，识别结果通过输出视频流或 <code>output.url</code> 持续推送。
  * @apiSuccess {String} thought 多模态模型生成的思路。流式任务的启动/停止应答中为空字符串。
  * @apiSuccess {Object} resultPayload 流式任务的状态快照，随任务推进而变化。
  * @apiSuccess {String} resultPayload.streamId 流式会话 ID，按字符串保存；status、update、stop 时作为 input.option.streamId 传入。
  * @apiSuccess {String} resultPayload.status 会话状态：starting 启动中；buffering 准备画面中；running 运行中；reconnecting 重连中；updating 等待应用新提示词；paused 暂停并自动重试（OmniVL）；stopping 停止中；stopped 已停止；failed 失败。仅 stopped、failed 为终态，其他状态继续查询。
- * @apiSuccess {String} [resultPayload.pauseReason] OmniVL 暂停原因：accountingUnavailable（用量服务不可用）、deliveryUnavailable（无 HTTP 回调且服务事件投递不可用）；未暂停时为 null。
+ * @apiSuccess {String} [resultPayload.pauseReason] OmniVL 暂停原因，accountingUnavailable 表示用量处理暂不可用，deliveryUnavailable 表示结果暂时无法送达。未暂停时为 null。
  * @apiSuccess {Number} resultPayload.startedAt 任务启动时间戳（毫秒）。
  * @apiSuccess {Number} [resultPayload.stoppedAt] 任务停止时间戳（毫秒）。任务尚未停止时为 <code>null</code>。
  * @apiSuccess {String} [resultPayload.lastError] 任务最近一次的错误信息。无错误时为 <code>null</code>。
@@ -929,9 +929,9 @@
  * @apiSuccess {Number} [resultPayload.maxBufferSeconds] 缓冲区允许的最大时长（秒）。
  * @apiSuccess {Number} [resultPayload.effectiveFps] 实际处理的帧率。尚未统计时为 <code>null</code>。
  * @apiSuccess {Number} [resultPayload.queryVersion] 推理指令的版本号，每次更新推理指令后递增。
- * @apiSuccess {Number} [resultPayload.activeQueryVersion] 已应用的推理指令版本号。OmniVL 在对应推理完成后更新；若小于 queryVersion，应继续等待新版本结果。已在途片段可能仍返回旧版本，按回调 queryVersion 区分。
+ * @apiSuccess {Number} [resultPayload.activeQueryVersion] 已应用的推理指令版本号。OmniVL 在对应分析完成后更新。若小于 queryVersion，应继续等待新提示词的结果。回调中的 queryVersion 标明该片段分析时使用的提示词版本。
  * @apiSuccess {Array} [resultPayload.categories] OmniGround 当前返回空数组，不用于自定义类别筛选。
- * @apiSuccess {Object} [resultPayload.pipelineLatencyMs] 端到端流水线时延统计（毫秒）。
+ * @apiSuccess {Object} [resultPayload.pipelineLatencyMs] 从接收画面到输出分析画面的时延统计，单位为毫秒。
  * @apiSuccess {Number} [resultPayload.pipelineLatencyMs.last] 最近一次的统计值。
  * @apiSuccess {Number} [resultPayload.pipelineLatencyMs.p95] P95 统计值。
  * @apiSuccess {Object} [resultPayload.modelLatencyMs] 模型推理时延统计（毫秒），字段同 <code>pipelineLatencyMs</code>。
@@ -940,25 +940,25 @@
  * @apiSuccess {Number} [resultPayload.capturedSegments] <code>OmniVL</code> 任务已从输入流捕获的视频片段数。
  * @apiSuccess {Number} [resultPayload.processedSegments] <code>OmniVL</code> 任务已完成推理的视频片段数。
  * @apiSuccess {Number} [resultPayload.droppedSegments] <code>OmniVL</code> 任务因积压等原因丢弃的视频片段数。
- * @apiSuccess {Number} [resultPayload.bufferedBytes] OmniVL 当前捕获、排队及推理中保留的帧内存估算总字节数。
- * @apiSuccess {Number} [resultPayload.peakBufferedBytes] OmniVL 上述保留帧内存估算的峰值字节数。
+ * @apiSuccess {Number} [resultPayload.bufferedBytes] OmniVL 当前分析画面占用的估算字节数，可用于了解处理负载。
+ * @apiSuccess {Number} [resultPayload.peakBufferedBytes] OmniVL 分析画面占用字节数的估算峰值。
  * @apiSuccess {Number} [resultPayload.lastSegmentEndAt] <code>OmniVL</code> 任务最近一个已完成片段的结束时间戳（毫秒）；尚无完成片段时为 null。
  * @apiSuccess {Number} [resultPayload.callbackFailures] OmniVL、OmniPerception 回调最终投递失败的累计结果数，含提交失败；Perception 还包含 PNG 编码超限。不按 HTTP 重试次数累计，替代和取消单独统计。
- * @apiSuccess {Number} [resultPayload.pendingCallbacks] OmniVL、OmniPerception 尚未完成的 HTTP 回调结果数，包含在途及最新待发送结果。
+ * @apiSuccess {Number} [resultPayload.pendingCallbacks] OmniVL、OmniPerception 尚未完成的 HTTP 回调结果数，包含正在发送和等待发送的结果。
  * @apiSuccess {Number} [resultPayload.successfulCallbacks] OmniVL 已取得 HTTP 2xx 的回调数；Perception 对应 postedFrames。
- * @apiSuccess {Number} [resultPayload.supersededCallbacks] OmniVL、OmniPerception 被新结果替代的回调数，包含取消的旧请求及其重试；Perception 更新提示词时失效的旧版本回调也计入此项。
+ * @apiSuccess {Number} [resultPayload.supersededCallbacks] OmniVL、OmniPerception 被新结果替代的回调数，也包含因 Perception 更新提示词而失效的回调。
  * @apiSuccess {Number} [resultPayload.cancelledCallbacks] OmniVL、OmniPerception 因停止等原因取消的回调数。
- * @apiSuccess {Number} [resultPayload.eventFailures] OmniVL 服务事件投递失败的累计尝试次数，不等同于 HTTP 回调失败。
+ * @apiSuccess {Number} [resultPayload.eventFailures] OmniVL 使用默认接收方式时的累计投递失败次数，HTTP 回调失败次数见 callbackFailures。
  * @apiSuccess {Number} [resultPayload.accountingFailures] OmniVL 用量服务处理失败的累计次数，结合 pauseReason 判断是否正在重试。
- * @apiSuccess {Number} [resultPayload.pendingResults] OmniVL 未配置 HTTP 回调时保留、等待服务事件投递的结果数，当前为 0 或 1；与 pendingCallbacks 分开读取。
- * @apiSuccess {Number} [resultPayload.undeliveredResults] OmniVL 未由服务事件或 HTTP 成功投递的结果累计数，包含停止取消及被新结果替代且无其他成功投递的结果。
+ * @apiSuccess {Number} [resultPayload.pendingResults] OmniVL 未配置 HTTP 回调时等待送达的结果数，取值为 0 或 1。
+ * @apiSuccess {Number} [resultPayload.undeliveredResults] OmniVL 未成功送达的累计结果数，包含因停止而取消或被新结果替代的未送达结果。
  * @apiSuccess {String} [resultPayload.task] OmniPerception 流式定位任务类型。
  * @apiSuccess {Number} [resultPayload.intervalSeconds] OmniPerception 命中后的检测间隔，单位秒。
  * @apiSuccess {Number} [resultPayload.matchedFrames] OmniPerception 命中帧数。
  * @apiSuccess {Number} [resultPayload.postedFrames] OmniPerception 成功上传 PNG 的帧数。
  * @apiSuccess {Number} [resultPayload.lastMatchedAt] OmniPerception 最近命中帧的捕获时间戳（毫秒），未命中时为 null。
- * @apiSuccess {Number} [resultPayload.idleTimeoutSeconds] 实际生效的无画面超时（秒），取节点配置和两个有效采样间隔的较大值。
- * @apiSuccess {Number} [resultPayload.configuredIdleTimeoutSeconds] OmniGround、OmniPerception 的服务端配置无画面超时（秒）；实际时限读取 idleTimeoutSeconds。
+ * @apiSuccess {Number} [resultPayload.idleTimeoutSeconds] 实际生效的无画面超时，单位为秒。超过该时限未收到画面时会话结束。
+ * @apiSuccess {Number} [resultPayload.configuredIdleTimeoutSeconds] OmniGround、OmniPerception 的默认无画面超时，单位为秒。会话实际采用的时限见 idleTimeoutSeconds。
  * @apiSuccess {Number/Null} [resultPayload.lastDataAt] 最近收到完整视频帧的 Unix 毫秒时间戳，首帧到达前为 null。
  * @apiSuccess {String/Null} [resultPayload.stopReason] 结束原因，例如 requested（主动停止）、idleTimeout（达到无画面时限）、failed（失败）。尚未结束时可能为 null。
  *
@@ -1695,8 +1695,8 @@
  * @apiError 401 访问令牌缺失或无效。
  * @apiError 403 令牌与流会话的归属不符。使用启动会话的令牌和设备身份。
  * @apiError 404 找不到当前用户可访问的会话，或会话的终态已回收。
- * @apiError 502 上游单元执行失败。
- * @apiError 503 流请求繁忙、原单元暂时离线、模型未就绪或用量服务不可用。
+ * @apiError 502 视频分析失败。
+ * @apiError 503 会话正忙或视频分析服务暂不可用，可稍后重试。
  * @apiError 504 流操作在约 20 秒内未应答。OmniVL 启动超时应答带有 error.streamId。用该值查询 status，确认会话是否已创建，再决定是否发起新的 start。
  * @apiError {Object} error 错误详情。
  * @apiError {Number} error.state HTTP 状态码。

@@ -34,8 +34,9 @@ public class TextToImage extends ContextHandler {
 
         @Override
         public void doGet(HttpServletRequest request, HttpServletResponse response) {
-            String token = this.getApiToken(request);
-            if (!Manager.getInstance().checkToken(token, this.getDevice(request))) {
+            Manager.ContactToken caller = Manager.getInstance().getContactToken(
+                    this.getApiToken(request), this.getDevice(request));
+            if (caller == null) {
                 this.respondAIGCError(response, AIGCStateCode.NoToken);
                 this.complete();
                 return;
@@ -57,16 +58,26 @@ public class TextToImage extends ContextHandler {
                 this.complete();
                 return;
             }
+            if (!future.belongsTo(caller.authToken)) {
+                this.respondAIGCError(response, AIGCStateCode.InconsistentToken);
+                this.complete();
+                return;
+            }
 
-            Manager.getInstance().refreshTextToImageFuture(future);
-            this.respondOk(response, future.toJSON());
+            AIGCStateCode state = Manager.getInstance().refreshTextToImageFuture(future, caller.authToken.getCode());
+            if (state == AIGCStateCode.Ok) {
+                this.respondOk(response, future.toJSON(caller.authToken.getCode()));
+            } else {
+                this.respondAIGCError(response, state);
+            }
             this.complete();
         }
 
         @Override
         public void doPost(HttpServletRequest request, HttpServletResponse response) {
-            String token = this.getApiToken(request);
-            if (!Manager.getInstance().checkToken(token, this.getDevice(request))) {
+            Manager.ContactToken caller = Manager.getInstance().getContactToken(
+                    this.getApiToken(request), this.getDevice(request));
+            if (caller == null) {
                 this.respondAIGCError(response, AIGCStateCode.NoToken);
                 this.complete();
                 return;
@@ -87,7 +98,7 @@ public class TextToImage extends ContextHandler {
                 return;
             }
 
-            Packet reply = Manager.getInstance().submitTextToImage(token, channel, input);
+            Packet reply = Manager.getInstance().submitTextToImage(caller.authToken.getCode(), channel, input);
             if (null == reply) {
                 this.respondAIGCError(response, AIGCStateCode.Timeout);
                 this.complete();
@@ -102,7 +113,7 @@ public class TextToImage extends ContextHandler {
 
             Manager.TextToImageFuture future;
             try {
-                future = Manager.getInstance().trackTextToImage(token, channel, input, reply);
+                future = Manager.getInstance().trackTextToImage(caller.authToken, channel, input, reply);
             } catch (RuntimeException invalid) {
                 future = null;
             }

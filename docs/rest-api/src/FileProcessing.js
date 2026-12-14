@@ -368,8 +368,8 @@
  * @apiSuccess {Number} data.lastModified 文件最后修改时间，Unix 毫秒时间戳。
  * @apiSuccess {Number} data.position 已写入服务器的文件数据位置，单位：字节。
  *
- * @apiSuccess {String} [data.state] 入库状态。completed 可继续使用 fileCode，pending 时用查找接口等待文件就绪，failed 时处理上传失败。
- * @apiSuccess {Object} [data.fileLabel] 入库完成时可能返回的完整文件标签。文件码和文件名可直接从 data 读取。
+ * @apiSuccess {String} [data.state] 文件状态。completed 表示文件可用，pending 表示正在处理，可用查找接口确认就绪，failed 表示上传失败。
+ * @apiSuccess {Object} [data.fileLabel] 文件就绪后可能返回的完整文件标签。文件码和文件名可直接从 data 读取。
  * @apiSuccess {String} data.fileLabel.fileCode 该文件的 64 字符文件码。
  * @apiSuccess {String} data.fileLabel.fileName 文件名。
  * @apiSuccess {String} [data.fileLabel.fileURL] 文件标签中的访问地址，下载时按下载接口认证。
@@ -379,13 +379,13 @@
  * @apiSuccess (HTTP 200 · v1) {String} fileCode 文件码。
  * @apiSuccess (HTTP 200 · v1) {Number} lastModified 文件最后修改时间，Unix 毫秒时间戳。
  * @apiSuccess (HTTP 200 · v1) {Number} position 已写入服务器的文件数据位置，单位：字节。
- * @apiSuccess (HTTP 200 · v1) {String} [state] 入库状态。completed 可继续使用 fileCode，pending 时用查找接口等待文件就绪，failed 时处理上传失败。
- * @apiSuccess (HTTP 200 · v1) {Object} [fileLabel] 入库完成时可能返回的完整文件标签。文件码和文件名可直接从 data 读取。
+ * @apiSuccess (HTTP 200 · v1) {String} [state] 文件状态。completed 表示文件可用，pending 表示正在处理，可用查找接口确认就绪，failed 表示上传失败。
+ * @apiSuccess (HTTP 200 · v1) {Object} [fileLabel] 文件就绪后可能返回的完整文件标签。文件码和文件名可直接从响应中读取。
  * @apiSuccess (HTTP 200 · v1) {String} fileLabel.fileCode 该文件的 64 字符文件码。
  * @apiSuccess (HTTP 200 · v1) {String} fileLabel.fileName 文件名。
  * @apiSuccess (HTTP 200 · v1) {String} [fileLabel.fileURL] 文件标签中的访问地址，下载时按下载接口认证。
  *
- * @apiSuccessExample {json} 文件仍在入库，用 fileCode 确认就绪（HTTP 200）
+ * @apiSuccessExample {json} 文件正在处理，用 fileCode 确认就绪（HTTP 200）
  *     {
  *         "sn": 2114771911,
  *         "name": "uploadFile",
@@ -432,7 +432,7 @@
  *
  * @apiQuery {String} [token] Cube 令牌。也可通过 x-baize-api-token 请求头传递。
  * @apiQuery {String} fc 指定文件码。
- * @apiQuery {String} [type] 兼容旧下载链接。最终 MIME 类型由文件标签决定。
+ * @apiQuery {String} [type] 文件类型的扩展名，如 png、pdf。省略或无法识别时，响应 Content-Type 使用文件标签中的类型。
  *
  * @apiQuery {String} [domain] 文件域。指定时，先对域名做 Base64 编码，再对查询值做 URL 编码。
  * @apiQuery {String} [device] 下载事件使用的设备标识。
@@ -460,7 +460,7 @@
  * @apiVersion 1.0.0
  * 
  * @apiDescription 为文件保存业务元数据，例如场景、标签或业务记录 ID。必须同时提供 <code>fileCode</code> 和对象类型的 <code>context</code>。
- *                 <p><code>context</code> 整体替换旧内容，更新时须提交需要保留的所有键；提交空对象 <code>{}</code> 清空上下文。默认从 <code>data.context</code> 读取结果。</p>
+ *                 <p><code>context</code> 整体替换已保存的内容，更新时须提交需要保留的所有键。提交空对象 <code>{}</code> 清空上下文，默认从 <code>data.context</code> 读取结果。</p>
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/filestorage/operation/modify/
@@ -502,7 +502,7 @@
  *
  * @apiBody {String} [token] 有效账号的令牌；与请求头 x-baize-api-token 至少提供一处。
  * @apiBody {String} fileCode 待修改文件的文件码。
- * @apiBody {Object} context 业务自定义键值对象，键为字符串，值可为任意 JSON 值，无固定子字段。例如 {"scene":"inspection","tags":["fire"]}。整体替换原有内容；{} 清空上下文。
+ * @apiBody {Object} context 业务自定义键值对象，键为字符串，值可为任意 JSON 值，无固定子字段。例如 {"scene":"inspection","tags":["fire"]}。整体替换已保存的内容，{} 清空上下文。
  *
  * @apiSuccess {Number} sn 本次请求的流水号。
  * @apiSuccess {String} name 本次请求的名称。

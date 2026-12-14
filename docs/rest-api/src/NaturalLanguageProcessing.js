@@ -229,10 +229,9 @@
  *
  * @apiParam {String} token 授权令牌。
  *
- * @apiBody {String} channel 频道代码。频道代码用于识别频道，并通过该频道代码查询频道状态和异步处理时的数据。 兼容旧参数名 <code>code</code>。
- *                          <p>请求体同时接受 <code>code</code> 作为该字段的别名。</p>
+ * @apiBody {String} channel 频道码，用于提交对话和查询异步结果。也可使用参数名 <code>code</code>。
  * @apiBody {String} content 发送给模型的对话内容。内容长度受限于所选择模型的限制，不同模型可接收的内容长度不同。长度超限时返回错误。
- * @apiBody {String} [unit] 可选参数。指定需要使用的模型名称。支持 <code>Baize</code>、<code>Baize2</code> 和异步文生图单元 <code>GeneratingImage</code>，默认值：<code>Baize</code>。
+ * @apiBody {String} [unit] 模型名称，支持 <code>Baize</code>、<code>Baize2</code> 和异步文生图模型 <code>GeneratingImage</code>，默认为 <code>Baize</code>。
  * @apiBody {Object} [option] 可选参数。指定模型的工作参数；<code>GeneratingImage</code> 只接受 width、height、numInferenceSteps 和 seed。
  * @apiBody {Number} [option.width] 文生图宽度，正整数且必须为 16 的倍数。
  * @apiBody {Number} [option.height] 文生图高度，正整数且必须为 16 的倍数。
@@ -258,7 +257,7 @@
  * @apiSuccess {Number} lastMetaSn 异步文生图最近一次任务序号。
  * @apiSuccess {Object} [imageTask] unit=GeneratingImage 时的任务状态；状态为 queued、running、succeeded 或 failed。
  * @apiSuccess {Number} imageTask.sn 文生图任务序号。
- * @apiSuccess {String} imageTask.unit 文生图单元名。
+ * @apiSuccess {String} imageTask.unit 图片生成模型名称。
  * @apiSuccess {String} imageTask.status 文生图任务状态。
  * @apiSuccess {Number} imageTask.stateCode AIGC 状态码。
  * @apiSuccess {String} participant 回复对话的模型名。
@@ -424,11 +423,11 @@
  *         "timestamp": 1711603258881
  *     }
  * 
- * @apiError 400 服务节点访问错误。
+ * @apiError 400 请求处理失败。
  * @apiError 401 Token 无效。
  * @apiError 403 参数格式错误。
  * @apiError 404 必填参数错误。
- * @apiError 406 推理单元繁忙，本次请求未被受理。
+ * @apiError 406 生成服务繁忙，请稍后重试。
  *
  */
 
@@ -466,7 +465,7 @@
  *                            <p><code>24</code>：<span class="default-value">无效的数据</span></p>
  *                            <p><code>25</code>：<span class="default-value">无法进行的操作</span></p>
  *                            <p><code>27</code>：<span class="default-value">操作已停止</span></p>
- *                            <p><code>31</code>：<span class="default-value">单元故障</span></p>
+ *                            <p><code>31</code>：<span class="default-value">生成服务故障</span></p>
  *                            <p><code>32</code>：<span class="default-value">文件错误</span></p>
  * @apiSuccess {Number} timestamp 当前操作的时间戳。
  *
@@ -477,7 +476,7 @@
  *         "timestamp": 1737368258819
  *     }
  * 
- * @apiError 400 服务节点访问错误。
+ * @apiError 400 请求处理失败。
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  * @apiError 404 文件处理故障。
@@ -509,7 +508,7 @@
  *                            <p><code>24</code>：<span class="default-value">无效的数据</span></p>
  *                            <p><code>25</code>：<span class="default-value">无法进行的操作</span></p>
  *                            <p><code>27</code>：<span class="default-value">操作已停止</span></p>
- *                            <p><code>31</code>：<span class="default-value">单元故障</span></p>
+ *                            <p><code>31</code>：<span class="default-value">生成服务故障</span></p>
  *                            <p><code>32</code>：<span class="default-value">文件错误</span></p>
  * @apiSuccess {Number} timestamp 当前操作的时间戳。
  * @apiSuccess {Object} [result] 文件数据处理结果。
@@ -614,7 +613,7 @@
  *         }
  *     }
  * 
- * @apiError 400 服务节点访问错误。
+ * @apiError 400 请求处理失败。
  * @apiError 401 Token 无效。
  * @apiError 403 参数错误。
  * @apiError 404 文件处理故障。

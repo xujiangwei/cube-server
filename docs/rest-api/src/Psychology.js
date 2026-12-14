@@ -23,7 +23,7 @@
  *                            <p><code>24</code>：<span class="default-value">无效的数据</span></p>
  *                            <p><code>25</code>：<span class="default-value">无法进行的操作</span></p>
  *                            <p><code>27</code>：<span class="default-value">操作已停止</span></p>
- *                            <p><code>31</code>：<span class="default-value">单元故障</span></p>
+ *                            <p><code>31</code>：<span class="default-value">分析服务故障</span></p>
  *                            <p><code>32</code>：<span class="default-value">文件错误</span></p>
  * @apiSuccess {Boolean} finished 报告是否已完成生成。
  * @apiSuccess {Number} finishedTimestamp 报告完成时的时间戳。
@@ -1426,14 +1426,14 @@
  * @apiGroup Psychology
  * @apiVersion 1.0.0
  *
- * @apiDescription 与模型进行互动对话，对话可以关联数据和上下文进行子任务推理。
- *                 该接口用于通用场景时需要填写 <code>relation</code> 参数。参数 <code>relations</code> 为兼容爱心理平台的旧参数，建议使用 <code>relation</code> 。
- *                 <p>请求体的 <code>relations</code> 是该接口的分支开关：提交数组则走旧通道；不提交数组时必须提供 <code>relation</code>（可为 <code>{}</code>），否则直接返回 <code>400</code> 。</p>
+ * @apiDescription 围绕绘画、心理报告和用户资料进行对话，信息齐全后可生成心理分析报告。
+ *                 <p>绘画解读或通用对话使用 <code>context</code> 和 <code>relation</code>。尚未关联报告或用户资料时，relation 可传空对象 <code>{}</code>。围绕已有报告提问时，也可使用 <code>relations</code> 数组指定报告列表。</p>
+ *                 <p>按场景选择 relation 或 relations。提交 relations 数组时按报告列表进行对话，其余场景须提交 relation 对象，缺少时返回 HTTP 400。</p>
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/aigc/psychology/converse/{token}
  *
- * @apiExample {json} 兼容旧版关联列表，围绕已有报告继续对话
+ * @apiExample {json} 围绕已有报告继续对话
  *     {
  *         "channelCode": "mnxRSaLdPuHEVaKA",
  *         "relations": [
@@ -1463,19 +1463,19 @@
  * @apiQuery {Boolean} [stream] 是否以流式方式输出。设置该参数（任意值）后，响应体为逐行 JSON 片段，每行是一个完整的应答对象，最后一行 <code>answer</code> 为全文；未设置时返回单个完整 JSON 。
  *
  * @apiBody {String} channelCode 会话频道码。同时接受 <code>channel</code> 作为别名。
- * @apiBody {Array}  [relations] 报告相关数据列表。用于兼容爱心理平台。
+ * @apiBody {Array}  [relations] 对话关联的报告列表，围绕已有报告提问时填写。
  * @apiBody {String} [relations.name] 报告对应的人名。
  * @apiBody {Number} [relations.reportSn] 报告序号。
  * @apiBody {Object} [context] 对话上下文数据。
  * @apiBody {String} [context.fileCode] 指定关联的文件码。
  * @apiBody {String} [context.promptTemplate] 指定提示词模板。
  * @apiBody {String} [context.strategy] 指定使用的对话策略文件。
- * @apiBody {Object} [relation] 对话的业务层关联关系。通用场景下需要填写该参数。
+ * @apiBody {Object} [relation] 对话关联的报告或用户资料。使用 context 进行绘画解读或通用对话时必填，尚未关联资料时可传 {}。
  * @apiBody {String} [relation.name] 对话参与人名称。
  * @apiBody {Number} [relation.reportSn] 对话关联的报告序号。
  * @apiBody {Number} [relation.articleSn] 对话关联的模板文章序号。
  * @apiBody {Number} [relation.comprehensiveReportSn] 对话关联的综合型报告序号。
- * @apiBody {Number} [relation.uid] 对话关联的用户ID 。有效用户才能触发子任务模式。
+ * @apiBody {Number} [relation.uid] 对话关联的用户 ID，用于关联受测人资料。
  * @apiBody {String} query 对话内容。
  *
  * @apiSuccess {Number} sn 本次对话的序列号。
@@ -1507,7 +1507,7 @@
  * @apiSuccess {String} context.domain 上下文所属的域。
  * @apiSuccess {String} context.type 上下文类型。<code>simplex</code> 表示单一上下文，<code>complex</code> 表示复合上下文。
  * @apiSuccess {Boolean} context.inferable 上下文内容是否可推理。
- * @apiSuccess {Boolean} context.inferring 是否正在进行子任务推理。
+ * @apiSuccess {Boolean} context.inferring 是否正在生成分析报告。
  * @apiSuccess {Boolean} context.networking 是否联网进行搜索，并对搜索结果进行推理。
  * @apiSuccess {Number} context.timestamp 上下文数据的时间戳。
  * @apiSuccess {Array}  context.resources 上下文里关联的资源列表。

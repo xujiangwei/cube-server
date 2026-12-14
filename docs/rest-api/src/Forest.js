@@ -273,7 +273,7 @@
  * @apiSuccess {Number} code 状态码，<code>0</code> 表示查询成功。
  * @apiSuccess {Object} data 能力信息。
  * @apiSuccess {String} data.plugin 能力名称，当前为 <code>OmniForest</code>。
- * @apiSuccess {String} data.unit 服务单元名称，当前为 <code>OmniForest</code>。
+ * @apiSuccess {String} data.unit 模型名称，当前为 <code>OmniForest</code>。
  * @apiSuccess {String[]} data.actions 森林模块支持 <code>detection</code>。有实例报告分割能力时，列表也包含 <code>segment</code>。就绪情况见 <code>providerStatuses</code>。
  * @apiSuccess {String[]} data.formats 支持的图片格式，当前为 <code>["jpeg","png"]</code>。
  * @apiSuccess {Number} data.maxFiles 单次请求允许的图片数量，当前为 <code>1</code>。多张图片应分别提交。
@@ -286,10 +286,10 @@
  * @apiSuccess {Number} data.readyProviders 已就绪的服务实例数，包含正在处理请求的实例。
  * @apiSuccess {Number} data.availableCapacity 当前实例的可用容量之和。检测和分割共享同一实例的容量。
  * @apiSuccess {Object[]} data.providerStatuses OmniForest 实例状态明细。没有在线实例时为空数组。
- * @apiSuccess {String} [data.providerStatuses.unit] 服务单元名称，当前为 <code>OmniForest</code>。状态缺失或过期时省略。
+ * @apiSuccess {String} [data.providerStatuses.unit] 模型名称，当前为 <code>OmniForest</code>。状态缺失或过期时省略。
  * @apiSuccess {String} [data.providerStatuses.plugin] 插件标识，当前为 <code>omniforest</code>。状态缺失或过期时省略。
  * @apiSuccess {Boolean} [data.providerStatuses.dummy] 实例是否以模拟模式运行。状态缺失或过期时省略。
- * @apiSuccess {Number} data.providerStatuses.contactId 服务节点的触点标识，仅供诊断关联。
+ * @apiSuccess {Number} data.providerStatuses.contactId 服务实例标识，联系服务提供方排查问题时提供。
  * @apiSuccess {String} data.providerStatuses.domain 实例所属域。
  * @apiSuccess {String} data.providerStatuses.state 实例报告的运行状态；缺失或过期时为 unknown。
  * @apiSuccess {String} data.providerStatuses.stage 初始化或运行阶段；缺失或过期时为 unknown。
@@ -297,10 +297,10 @@
  * @apiSuccess {String} data.providerStatuses.error 实例错误说明，无错误时为空字符串。
  * @apiSuccess {String[]} data.providerStatuses.actions 实例报告的操作列表。
  * @apiSuccess {Number} data.providerStatuses.maxConcurrency 实例报告的并发上限。
- * @apiSuccess {Number} data.providerStatuses.inFlight 该服务节点正在处理的请求数。
+ * @apiSuccess {Number} data.providerStatuses.inFlight 该实例正在处理的请求数。
  * @apiSuccess {Number} data.providerStatuses.availableCapacity 该实例当前可接收的请求数。
  * @apiSuccess {Number[]} data.providerStatuses.activeRequests 实例报告的活动请求标识列表。
- * @apiSuccess {Number} data.providerStatuses.updatedAt 节点状态最近更新的 Unix 毫秒时间戳；尚无状态记录时为 0。
+ * @apiSuccess {Number} data.providerStatuses.updatedAt 实例状态最近更新的 Unix 毫秒时间戳，尚无状态记录时为 0。
  * @apiSuccess {String} data.readiness 状态信息标识，当前为 <code>reported</code>。
  * @apiSuccess {String} data.mode 推理模式标识，当前为 <code>tile</code>。
  *

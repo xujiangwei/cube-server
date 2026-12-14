@@ -457,7 +457,7 @@
  * @apiSuccess {Number} resultPayload.inferredFrames 成功完成推理的帧数，从会话创建起累计。
  * @apiSuccess {Number} resultPayload.matchedFrames 检测命中的帧数，从会话创建起累计。
  * @apiSuccess {Number} resultPayload.postedFrames 成功推送回调的帧数，从会话创建起累计。
- * @apiSuccess {Number} resultPayload.droppedCallbacks 兼容已有调用方的累计计数，当前采样策略下为 0。
+ * @apiSuccess {Number} resultPayload.droppedCallbacks 丢弃的回调数量，返回值为 0。跳过的画面数量见 droppedFrames，回调失败数量见 callbackFailures。
  * @apiSuccess {Number} resultPayload.callbackFailures 投递最终失败的回调数，从会话创建起累计。
  * @apiSuccess {Number} resultPayload.inferenceFailures 单帧推理失败数，从会话创建起累计。
  * @apiSuccess {String} resultPayload.streamId 后续查询和停止使用的会话标识。

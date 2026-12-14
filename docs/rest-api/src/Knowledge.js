@@ -183,7 +183,7 @@
  * @apiSuccess {String} infoList.displayName 分类库显示名称。
  * @apiSuccess {String} infoList.name 分类库分类名。
  * @apiSuccess {String} [infoList.category] 分类库的分类描述。
- * @apiSuccess {Number} infoList.unitId 分类库使用的单元 ID 。<code>0</code> 表示自动分配单元。
+ * @apiSuccess {Number} infoList.unitId 分类库使用的模型服务 ID，<code>0</code> 表示自动选择。
  * @apiSuccess {Number} infoList.storeSize 分类库已占用的存储空间大小，单位：字节。
  * @apiSuccess {Number} infoList.timestamp 分类库最近更新时间戳。
  */
@@ -254,7 +254,7 @@
  * @apiVersion 1.0.0
  * 
  * @apiDescription 创建知识库分类，用于将不同业务的文档分开管理和问答。
- *                 <p>name 作为后续 base 参数，只能使用字母或数字；displayName 用于界面展示。新建时默认使用私有范围。需要共享时，按部署的权限设置 scope。</p>
+ *                 <p>name 用于后续请求的 base 参数，只能使用字母或数字。displayName 用于界面展示。新建时默认使用私有范围，需要共享时按当前用户的权限设置 scope。</p>
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/aigc/knowledge/new/{token}
@@ -274,7 +274,7 @@
  * @apiSuccess {String} displayName 分类库显示名称。
  * @apiSuccess {String} name 分类库分类名。
  * @apiSuccess {String} [category] 分类库的分类描述。
- * @apiSuccess {Number} unitId 分类库使用的单元 ID 。<code>0</code> 表示自动分配单元。
+ * @apiSuccess {Number} unitId 分类库使用的模型服务 ID，<code>0</code> 表示自动选择。
  * @apiSuccess {Number} storeSize 分类库已占用的存储空间大小，单位：字节。
  * @apiSuccess {Number} timestamp 分类库最近更新时间戳。
  *
@@ -321,7 +321,7 @@
  * @apiSuccess {String} displayName 分类库显示名称。
  * @apiSuccess {String} name 分类库分类名。
  * @apiSuccess {String} [category] 分类库的分类描述。
- * @apiSuccess {Number} unitId 分类库使用的单元 ID 。<code>0</code> 表示自动分配单元。
+ * @apiSuccess {Number} unitId 分类库使用的模型服务 ID，<code>0</code> 表示自动选择。
  * @apiSuccess {Number} storeSize 分类库已占用的存储空间大小，单位：字节。
  * @apiSuccess {Number} timestamp 分类库最近更新时间戳。
  *
@@ -1017,7 +1017,7 @@
  * @apiSuccess {String} result.query 用户原始问题。
  * @apiSuccess {Object} [result.record] 生成记录；任务完成并产生记录时返回。
  * @apiSuccess {Number} result.record.sn 生成记录序列号。
- * @apiSuccess {String} [result.record.unit] 生成模型单元名。
+ * @apiSuccess {String} [result.record.unit] 本次生成使用的模型名称。
  * @apiSuccess {String} [result.record.query] 用户原始问题。
  * @apiSuccess {String} [result.record.answer] 生成的回答文本。
  * @apiSuccess {String} [result.record.thought] 模型思考文本。
@@ -1155,7 +1155,7 @@
  * @apiSuccess {String} result.query 用户原始问题。
  * @apiSuccess {Object} [result.record] 生成记录；任务完成并产生记录时返回。
  * @apiSuccess {Number} result.record.sn 生成记录序列号。
- * @apiSuccess {String} [result.record.unit] 生成模型单元名。
+ * @apiSuccess {String} [result.record.unit] 本次生成使用的模型名称。
  * @apiSuccess {String} [result.record.query] 用户原始问题。
  * @apiSuccess {String} [result.record.answer] 生成的回答文本。
  * @apiSuccess {String} [result.record.thought] 模型思考文本。
@@ -1293,7 +1293,7 @@
  * @apiBody {Number} info.contactId 知识库归属的触点ID 。
  * @apiBody {String} info.name 知识库名称，与 <code>contactId</code> 一起定位知识库。
  * @apiBody {String} info.displayName 知识库显示名。
- * @apiBody {Number} info.unitId 知识库使用的模型单元 ID 。
+ * @apiBody {Number} info.unitId 知识库使用的模型服务 ID。
  * @apiBody {Number} info.storeSize 知识库存储容量。
  * @apiBody {Number} info.timestamp 知识库数据时间戳。
  * @apiBody {String} [info.category] 知识库分类，为空时不返回该字段。
@@ -1301,7 +1301,7 @@
  * @apiSuccess {Number} contactId 知识库归属的触点ID 。
  * @apiSuccess {String} name 知识库名称。
  * @apiSuccess {String} displayName 知识库显示名。
- * @apiSuccess {Number} unitId 知识库使用的模型单元 ID 。
+ * @apiSuccess {Number} unitId 知识库使用的模型服务 ID。
  * @apiSuccess {Number} storeSize 知识库存储容量。
  * @apiSuccess {Number} timestamp 更新时间戳。
  * @apiSuccess {String} [category] 知识库分类。

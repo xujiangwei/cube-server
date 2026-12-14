@@ -23,7 +23,7 @@
  * @apiParam {String} token 授权令牌。
  * 
  * @apiBody {String} participant 对话参与人名称。
- * @apiBody {String} [unit] 指定该频道使用的大模型单元。默认值：<code>Baize</code>；文生图使用 <code>GeneratingImage</code>。
+ * @apiBody {String} [unit] 该频道使用的模型名称，默认为 <code>Baize</code>。文生图使用 <code>GeneratingImage</code>。
  *
  * @apiSuccess {String} code 频道代码。
  * @apiSuccess {Number} creationTime 创建时间戳。
@@ -61,7 +61,7 @@
  * @apiError 400 参数非法或参与人名称不被接受。
  * @apiError 401 Token 无效或过期。
  * @apiError 429 请求过于频繁、频道正忙或频道数量已达上限。
- * @apiError 503 指定的文生图单元或 service 未就绪。
+ * @apiError 503 图片生成服务暂不可用，可稍后重试。
  * @apiError 504 文生图频道申请应答超时。
  *
  */
@@ -91,7 +91,7 @@
  * @apiError 401 Token 无效。
  * @apiError 403 Token 不属于频道。
  * @apiError 404 频道不存在或已超时销毁。
- * @apiError 503 频道所属 service 不可用。
+ * @apiError 503 频道服务暂不可用，可稍后重试。
  * @apiError 504 频道查询应答超时。
  *
  * @apiSuccessExample {json} 空闲频道：尚无对话记录（HTTP 200）
@@ -116,7 +116,7 @@
  * @apiSuccess {Number} lastMetaSn 最近一次请求的关联序号。
  * @apiSuccess {Object} [imageTask] 最近一次文生图任务；频道只保留最近一次任务状态。
  * @apiSuccess {Number} imageTask.sn 文生图任务序号，与对应 <code>lastRecord.sn</code> 关联。
- * @apiSuccess {String} imageTask.unit 文生图单元名。
+ * @apiSuccess {String} imageTask.unit 图片生成模型名称。
  * @apiSuccess {String} imageTask.status <code>queued</code>、<code>running</code>、<code>succeeded</code> 或 <code>failed</code>。
  * @apiSuccess {Number} imageTask.stateCode AIGC 状态码。
  * @apiSuccess {Object} [lastRecord] 最近一次生成记录；尚无记录时不返回。
@@ -336,11 +336,11 @@
  * @apiGroup Data_Management
  * @apiVersion 1.0.0
  * 
- * @apiDescription 使用用户触点 ID <code>cid</code> 查询当前 Token 自身触点的旧累计用量，适合展示账户使用情况。
+ * @apiDescription 使用用户触点 ID <code>cid</code> 查询当前用户的累计用量，适合展示账户使用情况。
  *                 <p><code>cid</code> 必须为正整数，且必须与 Token 关联的 Contact ID 一致。不能使用一个用户的 Token 查询另一个用户；查询其他触点时使用目标触点自己的 Token，管理员跨用户查询使用 Console「AI 用量」。</p>
  *                 <p>可先调用 <code>GET /contact/get/:token?code=&lt;同一个 Token&gt;</code>，将响应的 <code>id</code> 作为 <code>cid</code>。例如 Token 关联的 id 为 22003303，则查询参数必须为 <code>cid=22003303</code>。</p>
- *                 <p>当前实现中，Token 与 cid 不匹配也会返回 HTTP 400 和 <code>SERVER_FAILURE</code>，应先核对 Token 归属及有效期，不能仅凭该错误判断服务故障；确认匹配后仍失败，再联系服务提供方排查。</p>
- *                 <p>数值为 0 时应正常展示；HTTP 200 且 <code>total=0</code>、<code>usages=[]</code> 是正常的空结果，表示本接口没有返回旧累计用量记录。Contact 月度账单、实际与估算 Token 等统计通过 Console「AI 用量」查询。</p>
+ *                 <p>Token 与 cid 不匹配时返回 HTTP 400 和 <code>SERVER_FAILURE</code>。请核对用户归属及令牌有效期，确认后仍失败时联系服务提供方。</p>
+ *                 <p>HTTP 200 且 <code>total=0</code>、<code>usages=[]</code> 表示没有累计用量记录，可在界面中正常展示为零。月度账单、实际与估算 Token 等统计通过 Console「AI 用量」查询。</p>
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/aigc/usage/{token}?cid=22003303
@@ -375,14 +375,14 @@
  *         }]
  *     }
  *
- * @apiSuccessExample {json} 无旧累计用量记录（HTTP 200）
+ * @apiSuccessExample {json} 无累计用量记录（HTTP 200）
  *     {
  *         "contactId": 22003303,
  *         "total": 0,
  *         "usages": []
  *     }
  *
- * @apiError 400 后端查询被拒绝或失败，当前统一返回 SERVER_FAILURE；包括 Token 与 cid 不匹配、cid 非正数等情况。先核对 Token 归属与有效期，确认后再排查服务故障。
+ * @apiError 400 查询失败，错误码为 SERVER_FAILURE。请确认 cid 为正整数、与 Token 所属用户一致，且令牌有效。持续失败时联系服务提供方。
  * @apiError 401 Token 入口校验失败。
  * @apiError 403 cid 缺失或不能解析为整数。
  *

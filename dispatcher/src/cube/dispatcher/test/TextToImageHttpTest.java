@@ -1,6 +1,7 @@
 package cube.dispatcher.test;
 
 import cell.api.Nucleus;
+import cell.core.net.Endpoint;
 import cell.core.talk.dialect.ActionDialect;
 import cube.auth.AuthToken;
 import cube.common.Language;
@@ -32,18 +33,22 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** 经真实 HTTP handler 验证文生图受理、错误映射及能力归属路由。 */
 public final class TextToImageHttpTest {
     private static final String TOKEN = "0123456789abcdef0123456789abcdef";
+    private static final String OTHER_TOKEN = "1123456789abcdef0123456789abcdef";
+    private static final String FOREIGN_TOKEN = "2123456789abcdef0123456789abcdef";
+    private static final String RENEWED_TOKEN = "3123456789abcdef0123456789abcdef";
     private static final long TASK_SN = 1884444000000000001L;
-    private static int assertions;
+    private static final AtomicInteger assertions = new AtomicInteger();
 
     public static void main(String[] args) throws Exception {
         testRouting();
         testHttp();
-        System.out.println("TextToImageHttpTest: " + assertions + " assertions passed");
+        System.out.println("TextToImageHttpTest: " + assertions.get() + " assertions passed");
     }
 
     private static void testRouting() throws Exception {
@@ -86,17 +91,39 @@ public final class TextToImageHttpTest {
     private static void testHttp() throws Exception {
         AtomicReference<Packet> last = new AtomicReference<>();
         java.util.concurrent.atomic.AtomicBoolean imageDone = new java.util.concurrent.atomic.AtomicBoolean(false);
+        AtomicReference<String> queryMode = new AtomicReference<>("normal");
+        AtomicReference<JSONObject> taskInfo = new AtomicReference<>();
+        AtomicInteger imageQueries = new AtomicInteger();
+        AtomicReference<String> queryToken = new AtomicReference<>();
+        java.util.Properties config = new java.util.Properties();
         Performer performer = new Performer(new Nucleus()) {
             final HttpServer http = new HttpServer();
             @Override public HttpServer getHttpServer() { return http; }
+            @Override public java.util.Properties getProperties() { return config; }
+            @Override public Endpoint getExternalHttpEndpoint() {
+                return new Endpoint(config.getProperty("external.http.host"),
+                        Integer.parseInt(config.getProperty("external.http.port", "7010")));
+            }
+            @Override public Endpoint getExternalHttpsEndpoint() {
+                return new Endpoint(config.getProperty("external.https.host"),
+                        Integer.parseInt(config.getProperty("external.https.port", "7017")));
+            }
             @Override public ActionDialect syncTransmit(String cellet, ActionDialect request) {
                 if (AIGCAction.CheckToken.name.equals(request.getName())) {
                     long now = System.currentTimeMillis();
-                    JSONObject data = new JSONObject().put("token", new AuthToken(TOKEN, "test", "app", 42L,
-                            now, now + 3600000, false).toJSON()).put("contact", new Contact(42L, "test", "Tester").toJSON());
+                    Packet packet = new Packet(request);
+                    String token = packet.data.optString("token", TOKEN);
+                    long contactId = OTHER_TOKEN.equals(token) ? 43L : 42L;
+                    String domain = FOREIGN_TOKEN.equals(token) ? "foreign" : "test";
+                    JSONObject data = new JSONObject().put("token", new AuthToken(token, domain, "app", contactId,
+                            now, now + 3600000, false).toJSON())
+                            .put("contact", new Contact(contactId, domain, "Tester").toJSON());
                     return reply(new Packet(request), AIGCStateCode.Ok, data);
                 }
-                if (AIGCAction.GetChannelInfo.name.equals(request.getName())) return simulate(new Packet(request));
+                if (AIGCAction.GetChannelInfo.name.equals(request.getName())) {
+                    queryToken.set(request.getParamAsString("token"));
+                    return simulate(new Packet(request));
+                }
                 if (AIGCAction.RequestChannel.name.equals(request.getName())) {
                     Packet packet = new Packet(request);
                     last.set(packet);
@@ -119,8 +146,21 @@ public final class TextToImageHttpTest {
                 if (channel.equals("NoOwner")) throw new CapabilityUnavailableException(AIGCStateCode.NotFound, "Channel missing");
                 if (channel.equals("Unavailable")) throw new CapabilityUnavailableException("Unit not ready");
                 if (channel.equals("InvalidReply")) return new Packet(packet.sn, packet.name, new JSONObject().put("code", 0)).toDialect();
+                if (channel.equals("MissingCode")) return new Packet(packet.sn, packet.name, new JSONObject()).toDialect();
+                if (channel.equals("WrongReplySn")) return new Packet(packet.sn + 1, packet.name,
+                        new JSONObject().put("code", 0).put("data", new JSONObject())).toDialect();
+                if (channel.equals("WrongReplyName")) return new Packet(packet.sn, "wrong",
+                        new JSONObject().put("code", 0).put("data", new JSONObject())).toDialect();
                 AIGCStateCode state = AIGCStateCode.valueOf(channel);
                 if (AIGCAction.GetChannelInfo.name.equals(packet.name) && state == AIGCStateCode.Ok) {
+                    if (packet.data.has("imageTaskSn")) {
+                        imageQueries.incrementAndGet();
+                        check(packet.data.getLong("imageTaskSn") == TASK_SN, "handle query sends bound task SN");
+                        if (queryMode.get().equals("timeout")) return null;
+                        if (queryMode.get().equals("missing")) return reply(packet, AIGCStateCode.NotFound, new JSONObject());
+                        if (queryMode.get().equals("malformed-envelope")) return new Packet(packet.sn, packet.name, new JSONObject()).toDialect();
+                        if (taskInfo.get() != null) return reply(packet, state, taskInfo.get());
+                    }
                     if (imageDone.get()) return reply(packet, state, completedChannel());
                     JSONObject pending = new JSONObject().put("code", "image-channel")
                             .put("imageTask", new JSONObject().put("sn", TASK_SN)
@@ -161,6 +201,20 @@ public final class TextToImageHttpTest {
             check(pendingQuery.getLong("sn") == sn
                     && pendingQuery.getInt("state") == AIGCStateCode.Processing.code
                     && !pendingQuery.has("result"), "query while processing stays pending");
+            int queriesBefore = imageQueries.get();
+            for (String token : new String[]{OTHER_TOKEN, FOREIGN_TOKEN}) {
+                error(root + "/aigc/text2image/" + token + "?sn=" + sn, null, 403, AIGCStateCode.InconsistentToken);
+            }
+            check(imageQueries.get() == queriesBefore, "unauthorized queries cannot refresh owner's future");
+            queryMode.set("timeout");
+            error(dedicated + "?sn=" + sn, null, 504, AIGCStateCode.Timeout);
+            queryMode.set("missing");
+            error(dedicated + "?sn=" + sn, null, 404, AIGCStateCode.NotFound);
+            queryMode.set("malformed-envelope");
+            error(dedicated + "?sn=" + sn, null, 502, AIGCStateCode.DataStructureError);
+            queryMode.set("normal");
+            check(request(dedicated + "?sn=" + sn, null, 200).getInt("state") == 7,
+                    "transport query failures allow a later retry");
             body.put("unit", "GeneratingImage").put("option", new JSONObject().put("width", 1024)
                     .put("height", 768).put("numInferenceSteps", 8).put("seed", 4294967295L));
             request(chat, body.toString(), 200);
@@ -195,6 +249,9 @@ public final class TextToImageHttpTest {
                 error(endpoint, body.put("channel", "InvalidReply").toString(), 502, AIGCStateCode.DataStructureError);
                 error(endpoint, body.put("channel", "NoOwner").toString(), 404, AIGCStateCode.NotFound);
                 error(endpoint, body.put("channel", "Unavailable").toString(), 503, AIGCStateCode.UnitNoReady);
+                for (String invalid : new String[]{"MissingCode", "WrongReplySn", "WrongReplyName"}) {
+                    error(endpoint, body.put("channel", invalid).toString(), 502, AIGCStateCode.DataStructureError);
+                }
             }
             imageDone.set(true);
             String query = root + "/aigc/channel/" + TOKEN;
@@ -238,6 +295,81 @@ public final class TextToImageHttpTest {
                     "result hides channel and backend fields");
             check(queryImage.getJSONObject("fileLabel").getString("fileURL").equals(fileURL),
                     "result file label keeps usable download URL");
+
+            queriesBefore = imageQueries.get();
+            check(request(dedicated + "?sn=" + sn, null, 200).toString().equals(completedQuery.toString()),
+                    "terminal query is stable");
+            check(imageQueries.get() == queriesBefore, "cached terminal query needs no service request");
+            error(root + "/aigc/text2image/" + OTHER_TOKEN + "?sn=" + sn, null, 403, AIGCStateCode.InconsistentToken);
+            Manager.TextToImageFuture future = manager.getTextToImageFuture(sn);
+            future.toJSON().getJSONObject("result").put("answer", "mutated");
+            check(future.toJSON().getJSONObject("result").getString("answer").equals("已生成图片。"),
+                    "serialized result cannot mutate cached terminal result");
+            JSONObject renewed = request(root + "/aigc/text2image/" + RENEWED_TOKEN + "?sn=" + sn, null, 200);
+            check(renewed.getJSONObject("result").getJSONArray("images").getJSONObject(0)
+                    .getJSONObject("fileLabel").getString("fileURL").contains("token=" + RENEWED_TOKEN),
+                    "same owner can query cached result using renewed file access token");
+            config.setProperty("external.http.host", "public.example");
+            config.setProperty("external.http.port", "7010");
+            JSONObject publicResult = request(dedicated + "?sn=" + sn, null, 200);
+            check(publicResult.getJSONObject("result").getJSONArray("images").getJSONObject(0)
+                    .getJSONObject("fileLabel").getString("fileURL").startsWith("http://public.example:7010/filestorage/file/"),
+                    "configured external endpoint is used");
+            config.clear();
+
+            imageDone.set(false);
+            long renewedSn = request(dedicated, new JSONObject().put("channel", "Ok").put("content", "renewed").toString(), 200).getLong("sn");
+            request(root + "/aigc/text2image/" + RENEWED_TOKEN + "?sn=" + renewedSn, null, 200);
+            check(RENEWED_TOKEN.equals(queryToken.get()), "renewed owner refreshes pending task using current token");
+            taskInfo.set(completedChannel());
+            taskInfo.get().getJSONObject("lastRecord").getJSONObject("resultPayload").getJSONArray("images")
+                    .getJSONObject(0).getJSONObject("fileLabel").put("fileURL", "http://files/file/?token=worker&fc=image&type=png");
+            JSONObject lateResult = request(dedicated + "?sn=" + renewedSn, null, 200);
+            check(lateResult.getInt("state") == 0 && lateResult.getJSONObject("result").getJSONArray("images").getJSONObject(0)
+                    .getJSONObject("fileLabel").getString("fileURL").equals(fileURL),
+                    "task-specific result resolves even while channel reports a newer pending task");
+
+            for (AIGCStateCode failure : new AIGCStateCode[]{AIGCStateCode.InvalidParameter, AIGCStateCode.Interrupted,
+                    AIGCStateCode.Timeout, AIGCStateCode.UnitNoReady}) {
+                long failedSn = request(dedicated, new JSONObject().put("channel", "Ok").put("content", "failure").toString(), 200).getLong("sn");
+                taskInfo.set(new JSONObject().put("imageTask", new JSONObject().put("sn", TASK_SN)
+                        .put("status", "failed").put("stateCode", failure.code)));
+                JSONObject failed = request(dedicated + "?sn=" + failedSn, null, 200);
+                check(failed.getInt("state") == failure.code && !failed.has("result"), "failed task preserves " + failure);
+                check(request(dedicated + "?sn=" + failedSn, null, 200).getInt("state") == failure.code,
+                        "failure remains terminal");
+            }
+            for (String malformed : new String[]{"wrong-task", "missing-record", "missing-images", "bad-image"}) {
+                long invalidSn = request(dedicated, new JSONObject().put("channel", "Ok").put("content", "invalid").toString(), 200).getLong("sn");
+                JSONObject invalid = completedChannel();
+                if (malformed.equals("wrong-task")) invalid.getJSONObject("imageTask").put("sn", TASK_SN + 1);
+                if (malformed.equals("missing-record")) invalid.remove("lastRecord");
+                if (malformed.equals("missing-images")) invalid.getJSONObject("lastRecord").getJSONObject("resultPayload").remove("images");
+                if (malformed.equals("bad-image")) invalid.getJSONObject("lastRecord").getJSONObject("resultPayload")
+                        .getJSONArray("images").getJSONObject(0).remove("fileLabel");
+                taskInfo.set(invalid);
+                JSONObject failed = request(dedicated + "?sn=" + invalidSn, null, 200);
+                check(failed.getInt("state") == AIGCStateCode.DataStructureError.code && !failed.has("result"),
+                        "malformed task result reaches failure " + malformed);
+            }
+            taskInfo.set(null);
+
+            long concurrentSn = request(dedicated, new JSONObject().put("channel", "Ok").put("content", "concurrent").toString(), 200).getLong("sn");
+            imageDone.set(true);
+            java.util.concurrent.ExecutorService queries = java.util.concurrent.Executors.newFixedThreadPool(4);
+            try {
+                java.util.List<java.util.concurrent.Future<JSONObject>> results = new java.util.ArrayList<>();
+                for (int i = 0; i < 4; ++i) {
+                    results.add(queries.submit(() -> request(dedicated + "?sn=" + concurrentSn, null, 200)));
+                }
+                for (java.util.concurrent.Future<JSONObject> resultFuture : results) {
+                    JSONObject concurrent = resultFuture.get();
+                    check(concurrent.getInt("state") == 0 && concurrent.getJSONObject("result").getLong("sn") == TASK_SN,
+                            "concurrent queries retain one correlated terminal result");
+                }
+            } finally {
+                queries.shutdownNow();
+            }
 
             error(query, null, 400, AIGCStateCode.InvalidParameter);
             error(query + "?cc=InconsistentToken", null, 403, AIGCStateCode.InconsistentToken);
@@ -292,7 +424,7 @@ public final class TextToImageHttpTest {
 
     private static void check(boolean condition, String message) {
         if (!condition) throw new AssertionError(message);
-        assertions++;
+        assertions.incrementAndGet();
     }
 
     private static void error(String url, String body, int status, AIGCStateCode code) throws Exception {

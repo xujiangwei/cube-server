@@ -1,7 +1,7 @@
 /**
  * @apiDefine HarnessResourceAdmin
  * @apiUse HarnessAuth
- * @apiDescription 通用业务资源管理面。管理权限由 BZ 独立白名单授予，上传的 policy 不能授予管理权限。所有 POST/PUT 要求 Idempotency-Key；同键同请求重放，冲突为 409。请求体最多 262144 字节，复用现有包仓库及策略绑定。
+ * @apiDescription 管理租户的业务资源包、策略和数据源。调用者须具有对应的管理员权限，请联系服务提供方开通。所有 POST/PUT 请求须携带 Idempotency-Key，同一次操作重试时保持键和内容一致。同键同内容返回该次操作的结果，同键不同内容返回 HTTP 409。请求体上限为 262144 字节（256 KiB）。
  * @apiError (403) {String} errorCode ADMIN_FORBIDDEN、ADMIN_SIGNER_FORBIDDEN、ADMIN_PERMISSION_FORBIDDEN 或 DATA_SOURCE_FORBIDDEN。
  * @apiError (409) {String} errorCode IDEMPOTENCY_CONFLICT、VERSION_CONFLICT 或不可变版本冲突。
  */
@@ -14,14 +14,14 @@
  * @apiUse HarnessResourceAdmin
  * @apiHeader {String} Content-Type application/zip。
  * @apiHeader {String} Idempotency-Key 请求标识。
- * @apiDescription 要求 admin.release.subjects。正文为原始 ZIP；验证 manifest、摘要、依赖声明及已注册 Provider 的连接器/分析配置，不发布或激活。校验成功不证明依赖或 UNIT 在线。
+ * @apiDescription 校验业务资源包的清单、文件摘要、依赖声明及连接器和分析配置。调用者须具有资源发布管理权限，请求体直接发送 ZIP 文件字节。校验成功后保存 digest，用于签名和发布。可用技能及其状态通过任务能力目录查询。
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/harness/v1/admin/packages/validate
  *
  * @apiBody {Binary} body 待校验的 ZIP 文件原始字节。
  *
- * @apiSuccess {String} digest 规范化 manifest 的 SHA-256；用于签名，不是整个 ZIP 的摘要。
+ * @apiSuccess {String} digest 资源包清单规范化后的 SHA-256 摘要，签名时使用此值。
  * @apiSuccess {Object} manifest 已验证的原 manifest。
  *
  * @apiSuccess {Number} manifest.schemaVersion 资源包清单版本。
@@ -85,9 +85,9 @@
  * @apiUse HarnessResourceAdmin
  * @apiHeader {String} Content-Type application/zip。
  * @apiHeader {String} Idempotency-Key 请求标识。
- * @apiHeader {String} X-Harness-Key-Id BZ 为本租户批准的签名公钥标识。
- * @apiHeader {String} X-Harness-Signature Base64 编码的 SHA256withRSA 签名；签名原文是校验返回的小写 64 字符 digest 的 ASCII 字节。
- * @apiDescription 要求 admin.release.subjects。发送和校验时相同的 ZIP。远程作者只可发布资源包，不能上传可执行文件安装插件。依赖必须在本租户已发布且 ready。发布后还需发布 policy 并 CAS 绑定，才对新任务生效。
+ * @apiHeader {String} X-Harness-Key-Id 服务提供方为本租户批准的签名公钥标识。
+ * @apiHeader {String} X-Harness-Signature Base64 编码的 SHA256withRSA 签名，签名原文为校验接口返回的小写 64 字符 digest 的 ASCII 字节。
+ * @apiDescription 发布已校验并签名的业务资源包。调用者须具有资源发布管理权限，请发送与校验时相同的 ZIP。资源包依赖须已在本租户发布且状态为 ready。发布成功后，将摘要加入租户业务策略，发布该策略并调用切换业务策略绑定接口，使后续新任务可以使用所选资源。
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/harness/v1/admin/releases
@@ -122,7 +122,7 @@
  * @apiVersion 1.0.0
  * @apiUse HarnessResourceAdmin
  * @apiParam {String} digest 实际发布摘要。
- * @apiDescription 要求 admin.release.subjects。只读本租户的发布元数据、manifest_json、provenance_json 和生命周期；不返回私有凭据。JSON 后缀字段为序列化 JSON 字符串。
+ * @apiDescription 查询本租户业务资源包的发布信息和当前状态。调用者须具有资源发布管理权限。manifest_json 和 provenance_json 为 JSON 字符串，解析后分别读取资源声明和签名来源信息。
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/harness/v1/admin/releases/{digest}
@@ -155,7 +155,7 @@
  * @apiVersion 1.0.0
  * @apiUse HarnessResourceAdmin
  * @apiHeader {String} Idempotency-Key 请求标识。
- * @apiDescription 要求 admin.policy.subjects。正文为现有 kind=policy 的 tenant-policy JSON，包含 schemaVersion、id、version、skillReleases、permissions、businessLimits。权限不能超过 BZ execution.permissions 上限；服务器 model/runtime 不由此发布。新版本不可变，发布不自动绑定。
+ * @apiDescription 发布租户业务策略，指定可用资源包、业务权限和任务限额。调用者须具有策略管理权限，正文使用参数表中的 JSON 结构。permissions 须在服务提供方为本租户开放的业务权限范围内。每个版本发布后内容固定，修改时使用新的 version。发布后调用切换业务策略绑定接口，使新任务采用该版本。
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/harness/v1/admin/policies
@@ -183,7 +183,7 @@
  * @apiBody {String} id 固定为 default。
  * @apiBody {String} version 新的不可变版本标识。
  * @apiBody {String[]} skillReleases 至多 64 项。用本租户已发布业务包及其依赖的真实 64 位小写 SHA-256 替换示例摘要。
- * @apiBody {String[]} permissions 至多 64 项，必须属于部署允许的业务权限。空数组表示不额外授予业务权限。
+ * @apiBody {String[]} permissions 至多 64 项，须属于服务提供方为本租户开放的业务权限。空数组表示不额外授予业务权限。
  * @apiBody {Object} businessLimits 业务任务限额。
  * @apiBody {Number{1..256}} businessLimits.maxActiveRuns 租户允许同时活动的任务数。
  * @apiBody {Number{1000..86400000}} businessLimits.maxLifetimeMillis 任务最长存活时间，单位为毫秒。
@@ -220,7 +220,7 @@
  * @apiGroup Harness
  * @apiVersion 1.0.0
  * @apiUse HarnessResourceAdmin
- * @apiDescription 要求 admin.policy.subjects。查询得到的 version 用于下次 CAS；没有绑定时 target=""、version=0。
+ * @apiDescription 查询当前生效的业务策略及绑定版本。调用者须具有策略管理权限。切换绑定时，将本接口返回的 version 填入 expectedVersion。尚未绑定策略时返回 target=""、version=0。
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/harness/v1/admin/bindings/policy/default
@@ -238,7 +238,7 @@
  * @apiVersion 1.0.0
  * @apiUse HarnessResourceAdmin
  * @apiHeader {String} Idempotency-Key 请求标识。
- * @apiDescription 要求 admin.policy.subjects。CAS 和幂等回执同事务提交。冲突后读取当前版本，使用新幂等键显式决定是否重试。回退同样引用旧版本并执行 CAS；在途 run 保持原快照。
+ * @apiDescription 选择后续新任务使用的已发布策略版本。调用者须具有策略管理权限。先查询当前绑定，再提交目标策略引用和 expectedVersion，防止并发修改覆盖他人的更新。收到 VERSION_CONFLICT 时重新查询绑定，确认目标版本后使用新的 Idempotency-Key 提交。需要恢复某个已发布版本时，也可将其作为 target。
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/harness/v1/admin/bindings/policy/default
@@ -269,11 +269,11 @@
  * @apiHeader {String} Idempotency-Key 请求标识。
  * @apiParam {String} id 数据源标识。
  * @apiParam {String} version 不可变版本。
- * @apiBody {String} baseUrl 运维批准的 HTTP(S) origin，不能含路径、末尾斜杠、用户信息、查询串或 fragment。
- * @apiBody {String} secretRef 运维批准的私有凭据引用；不上传明文密钥。
+ * @apiBody {String} baseUrl 服务提供方批准的 HTTP(S) origin，仅含协议、主机和可选端口，不能含路径、末尾斜杠、用户信息、查询串或 fragment。
+ * @apiBody {String} secretRef 服务提供方批准的私有凭据引用名。
  * @apiBody {String} identityMapping 固定为 cube-subject-hmac-v1。
- * @apiBody {String[]} allowedPaths 运维批准的固定 GET 路径，最多 16 项。
- * @apiDescription 要求 admin.source.subjects。数据源和 secret 引用受部署配置上限限制；更改字段需新建版本。连接器引用 id@version；登记本身不授予任何对话用户读取权限。
+ * @apiBody {String[]} allowedPaths 服务提供方批准的固定 GET 路径，最多 16 项。
+ * @apiDescription 登记业务系统数据源的地址、凭据引用和允许访问的路径。调用者须具有数据源管理权限，字段取值须在服务提供方批准的范围内。更改配置时使用新的版本号，连接器通过 id@version 引用指定版本。需要允许用户访问时，另行调用数据源授权接口。
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/harness/v1/admin/sources/{id}/versions/{version}
@@ -301,7 +301,7 @@
  * @apiUse HarnessResourceAdmin
  * @apiParam {String} id 数据源标识。
  * @apiParam {String} version 已登记版本。
- * @apiDescription 要求 admin.source.subjects。只读本租户元数据，返回 secretRef 名称但不返回密钥值。
+ * @apiDescription 查询本租户已登记的数据源版本。调用者须具有数据源管理权限。响应中的 secretRef 为凭据引用名。
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/harness/v1/admin/sources/{id}/versions/{version}
@@ -340,7 +340,7 @@
  * @apiBody {String} subject 当前租户内的 Cube 联系人标识。
  * @apiBody {String} sourceRef 已登记的 id@version。
  * @apiBody {Boolean} allowed true 授权只读查询/取图，false 撤销。
- * @apiDescription 要求 admin.source-grant.subjects。租户来自认证 token，不接受自报租户。每次访问重新验证此授权及 F 的实际用户权限；已撤权后重放旧授权请求只返回原回执，不恢复权限。
+ * @apiDescription 为同一租户内的用户授权或撤销数据源访问。调用者须具有数据源授权管理权限，租户由认证 Token 确定。用户读取数据时还须具有业务系统授予的访问权限。同键同内容重复提交返回该次操作的结果，调整授权时使用新的 Idempotency-Key。
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/harness/v1/admin/source-grants
@@ -359,7 +359,7 @@
  *
  * @apiSuccess {String} subject 用户标识。
  * @apiSuccess {String} sourceRef 数据源引用。
- * @apiSuccess {Boolean} allowed 此次请求已提交的授权值；旧请求重放不是当前授权查询。
+ * @apiSuccess {Boolean} allowed 该次操作提交的授权值，重复提交时返回同一次操作的结果。
  *
  * @apiSuccessExample {json} 撤销请求已受理（HTTP 200）
  *     {

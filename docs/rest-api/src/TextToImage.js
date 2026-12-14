@@ -1,5 +1,6 @@
 /**
  * @apiDefine ImageFileLabel
+ * @apiSuccess {Object} result.images.fileLabel 生成图片的完整文件标签。
  * @apiSuccess {Number} result.images.fileLabel.id 文件标签 ID。
  * @apiSuccess {String} result.images.fileLabel.domain 文件所属域。
  * @apiSuccess {String} result.images.fileLabel.fileCode 上传完成的文件码，后续文件接口使用该值。
@@ -25,8 +26,8 @@
  * @apiGroup Natural_Language_Processing
  * @apiVersion 1.0.0
  *
- * @apiDescription 提交图片生成任务，请求在任务进入处理队列后立即返回，图片生成在后台进行。
- *                 <p>先创建频道并在创建时指定文生图单元，再提交本接口。保存应答中的 <code>sn</code>，调用“文本推理生成图片（查询）”读取状态与图片结果。同一时间一个频道只处理一个任务，重复提交返回繁忙。</p>
+ * @apiDescription 根据文字描述生成图片。提交成功后返回操作序号，用查询接口获取状态与结果。
+ *                 <p>先创建频道并指定 <code>unit=GeneratingImage</code>，再提交本接口。保存应答中的 <code>sn</code>，调用“文本推理生成图片（查询）”读取状态与图片结果。同一时间一个频道只处理一个任务，重复提交返回 HTTP 429。</p>
  *                 <p>本接口只表示任务已受理，<code>state=7</code> 表示正在处理。图片结果不在本次应答中返回，请用 <code>sn</code> 查询。</p>
  *
  * @apiExample {url} 示例 URL
@@ -46,10 +47,10 @@
  *
  * @apiParam {String} token 授权令牌。
  *
- * @apiBody {String} channel 承载图片生成任务的频道码。使用频道创建接口以文生图单元创建，后续提交与查询沿用同一频道。
+ * @apiBody {String} channel 图片生成频道码。创建频道时指定 <code>unit=GeneratingImage</code>，填入返回的 <code>code</code>。
  * @apiBody {String} content 非空图片描述文本。
- * @apiBody {String} [unit] 文生图单元，省略时使用默认文生图单元。
- * @apiBody {Object} [option] 图片生成选项。省略的字段由服务端配置决定，超出服务端限制的取值会被拒绝。
+ * @apiBody {String} [unit] 图片生成模型名称，默认为 <code>GeneratingImage</code>。
+ * @apiBody {Object} [option] 图片生成选项。省略的字段使用服务默认值，取值须在服务提供方公布的范围内。
  * @apiBody {Number} [option.width] 图片宽度，正整数且必须为 16 的倍数。
  * @apiBody {Number} [option.height] 图片高度，正整数且必须为 16 的倍数。
  * @apiBody {Number} [option.numInferenceSteps] 推理步数，正整数。
@@ -71,9 +72,9 @@
  * @apiError 403 Token 不属于该频道。
  * @apiError 404 频道不存在或已经回收。
  * @apiError 429 频道正在处理其他任务。
- * @apiError 502 服务应答结构错误。
- * @apiError 503 文生图单元或服务未就绪。
- * @apiError 504 服务在受理窗口内没有返回应答。
+ * @apiError 502 服务返回的数据无效。
+ * @apiError 503 图片生成服务暂不可用，可稍后重试。
+ * @apiError 504 提交超时。
  *
  */
 
@@ -84,8 +85,9 @@
  * @apiGroup Natural_Language_Processing
  * @apiVersion 1.0.0
  *
- * @apiDescription 使用执行接口返回的 <code>sn</code> 查询图片生成任务。<code>state=7</code> 时稍后重查，<code>0</code> 时从 <code>result</code> 读取生成结果，其他值按下方状态说明处理。
- *                 <p>结果为一次性固化：任务完成后再次查询仍返回同一结果，请保存 <code>sn</code> 而不是重复提交获取进度。</p>
+ * @apiDescription 使用执行接口返回的 <code>sn</code> 查询图片生成任务。<code>state=7</code> 或 <code>8</code> 时稍后重查，<code>0</code> 时从 <code>result</code> 读取生成结果，其他值按下方状态说明处理。
+ *                 <p>每次任务使用独立的操作序号，同一频道开始后续任务后仍可查询此前任务的成功或失败结果。任务完成后，多次查询返回相同的生成内容，文件地址使用当前查询者的有效令牌。</p>
+ *                 <p>查询者须与提交者属于同一域、同一用户。任务自受理起可查询一小时，请及时获取结果并保存图片。服务重启可能使查询失效。尚未查询到最终结果时，频道失效也可能导致查询返回 HTTP 404。</p>
  *                 <p><code>result.images[]</code> 给出每张图片的实际尺寸、随机种子与文件标签。通过文件标签的 <code>fileURL</code> 或 <code>fileSecureURL</code> 下载图片，也可使用文件下载接口并传入 <code>fileCode</code>。</p>
  *
  * @apiExample {url} 示例 URL
@@ -98,6 +100,8 @@
  * @apiSuccess {Number} sn 本次任务的操作序号，与查询参数一致。
  * @apiSuccess {Number} state 当前状态的状态码。相关状态码如下：
  *                            <p><code>0</code>：<span class="default-value">已完成</span></p>
+ *                            <p><code>1</code>：<span class="default-value">生成参数不受支持</span></p>
+ *                            <p><code>4</code>：<span class="default-value">结果结构错误</span></p>
  *                            <p><code>7</code>：<span class="default-value">正在处理</span></p>
  *                            <p><code>8</code>：<span class="default-value">正在推理</span></p>
  *                            <p><code>9</code>：<span class="default-value">发生故障</span></p>
@@ -105,14 +109,16 @@
  *                            <p><code>24</code>：<span class="default-value">无效的数据</span></p>
  *                            <p><code>25</code>：<span class="default-value">无法进行的操作</span></p>
  *                            <p><code>27</code>：<span class="default-value">操作已停止</span></p>
- *                            <p><code>31</code>：<span class="default-value">单元故障</span></p>
+ *                            <p><code>30</code>：<span class="default-value">图片生成服务暂不可用</span></p>
+ *                            <p><code>31</code>：<span class="default-value">图片生成服务故障</span></p>
+ *                            <p><code>34</code>：<span class="default-value">用量服务暂不可用</span></p>
  *                            <p><code>35</code>：<span class="default-value">处理超时</span></p>
  * @apiSuccess {Number} timestamp 受理时间，Unix 毫秒时间戳。
  * @apiSuccess {Object} [result] 图片生成结果。仅 <code>state=0</code> 时返回。
  * @apiSuccess {Number} result.sn 生成记录序号。
  * @apiSuccess {String} result.content 本次任务提交的图片描述文本。
  * @apiSuccess {String} result.answer 结果说明文本。
- * @apiSuccess {String} result.unit 处理该任务的单元名。
+ * @apiSuccess {String} result.unit 本次任务使用的图片生成模型名称。
  * @apiSuccess {Object[]} result.images 生成的图片列表，每项包含尺寸、随机种子与文件标签。
  * @apiSuccess {Number} result.images.width 图片宽度，单位：像素。
  * @apiSuccess {Number} result.images.height 图片高度，单位：像素。
@@ -172,7 +178,10 @@
  *     }
  *
  * @apiError 401 Token 无效、过期或缺失。
- * @apiError 403 缺少操作序号或序号格式错误。
- * @apiError 404 操作序号不存在或任务已过期。
+ * @apiError 403 缺少操作序号、序号格式错误，或任务属于其他用户或域。
+ * @apiError 404 操作序号不存在、任务已过期，或尚未取得最终结果时频道已失效。
+ * @apiError 502 服务返回的数据无效。
+ * @apiError 503 图片生成服务暂不可用，可稍后重试查询。
+ * @apiError 504 查询超时，可稍后重试查询。
  *
  */

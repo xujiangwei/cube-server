@@ -52,6 +52,7 @@ public final class TextToImageServiceTest {
         testQueueRejection();
         testChannelCreation();
         testTaskRepliesAndOwnership();
+        testTaskSpecificQueries();
         testGenerateImageEntryPoints();
         System.out.println("TextToImageServiceTest: " + assertions + " assertions passed");
     }
@@ -352,6 +353,58 @@ public final class TextToImageServiceTest {
             check(polled.getJSONObject("lastRecord").getString("query").equals("prompt"),
                     "image channel polling retains complete generation record");
             check(f.cellet.replies.size() == 16, "completion sends no second HTTP admission response");
+        }
+    }
+
+    private static void testTaskSpecificQueries() throws Exception {
+        try (Fixture f = new Fixture()) {
+            f.cellet.mode = "hold";
+            AIGCChannel channel = f.channel("consecutive");
+            check(f.submit(channel, "first") == AIGCStateCode.Ok, "first task admitted");
+            until(() -> f.cellet.requests.size() == 1, "first task dispatched");
+            long firstSn = channel.getLastUnitMetaSn();
+            f.cellet.respond(0);
+            until(() -> !channel.isProcessing(), "first task finished before querying");
+            check(f.submit(channel, "second") == AIGCStateCode.Ok, "second task admitted before first query");
+            until(() -> f.cellet.requests.size() == 2, "second task dispatched");
+            long secondSn = channel.getLastUnitMetaSn();
+            JSONObject firstQuery = new JSONObject().put("code", channel.getCode()).put("imageTaskSn", firstSn);
+            JSONObject first = Packet.extractDataPayload(f.runTask(AIGCAction.GetChannelInfo, "owner", firstQuery));
+            check(first.getJSONObject("imageTask").getLong("sn") == firstSn
+                    && first.getJSONObject("imageTask").getInt("stateCode") == 0
+                    && first.getJSONObject("lastRecord").getString("query").equals("first"),
+                    "previous success is queryable while next task runs");
+            first.getJSONObject("imageTask").put("stateCode", 99);
+            check(channel.toImageTaskInfo(firstSn).getJSONObject("imageTask").getInt("stateCode") == 0,
+                    "query status is a detached snapshot");
+            for (String token : new String[]{"other", "foreign-domain"}) {
+                check(Packet.extractCode(f.runTask(AIGCAction.GetChannelInfo, token, firstQuery))
+                        == AIGCStateCode.InconsistentToken.code, "task-specific query checks " + token);
+            }
+            JSONObject secondQuery = new JSONObject().put("code", channel.getCode()).put("imageTaskSn", secondSn);
+            JSONObject second = Packet.extractDataPayload(f.runTask(AIGCAction.GetChannelInfo, "owner", secondQuery));
+            check(second.getJSONObject("imageTask").getString("status").equals("running") && !second.has("lastRecord"),
+                    "running task cannot expose prior record");
+            f.cellet.mode = "python-error";
+            f.cellet.respond(1);
+            until(() -> !channel.isProcessing(), "second task failed");
+            f.cellet.mode = "hold";
+            check(f.submit(channel, "third") == AIGCStateCode.Ok, "third task admitted after failure");
+            until(() -> f.cellet.requests.size() == 3, "third task dispatched");
+            second = Packet.extractDataPayload(f.runTask(AIGCAction.GetChannelInfo, "owner", secondQuery));
+            check(second.getJSONObject("imageTask").getString("status").equals("failed")
+                    && second.getJSONObject("imageTask").getInt("stateCode") == AIGCStateCode.InvalidParameter.code
+                    && !second.has("lastRecord"), "previous failure remains queryable during subsequent task");
+            check(Packet.extractCode(f.runTask(AIGCAction.GetChannelInfo, "owner",
+                    new JSONObject().put("code", channel.getCode()).put("imageTaskSn", Long.MAX_VALUE)))
+                    == AIGCStateCode.NotFound.code, "unknown task returns NotFound");
+            for (Object invalid : new Object[]{"123", 1.5, 0, -1, JSONObject.NULL}) {
+                check(Packet.extractCode(f.runTask(AIGCAction.GetChannelInfo, "owner",
+                        new JSONObject().put("code", channel.getCode()).put("imageTaskSn", invalid)))
+                        == AIGCStateCode.InvalidParameter.code, "invalid task SN rejected");
+            }
+            f.cellet.respond(2);
+            until(() -> !channel.isProcessing(), "third task finished");
         }
     }
 

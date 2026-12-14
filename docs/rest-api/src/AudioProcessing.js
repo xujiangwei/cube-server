@@ -131,7 +131,7 @@
  *
  * @apiParam {String} token 授权令牌。
  *
- * @apiQuery {String} qc 提交接口返回的 queryCode。可用 <code>code</code> 作为兼容参数名。
+ * @apiQuery {String} qc 提交接口返回的 queryCode。也可使用参数名 <code>code</code>。
  *
  * @apiSuccess {String} queryCode 操作查询码。
  * @apiSuccess {Number} stateCode 操作状态码。
@@ -222,7 +222,7 @@
  *
  * @apiDescription 区分音频中的不同说话者，获取各语音片段的文字、情绪和说话节奏，适合访谈、咨询与会议录音分析。先上传文件取得文件码，或提供服务端可访问的音频 URL。
  *                 <p>提交成功后保存 <code>queryCode</code>，调用“说话者语音多态识别结果查询”，将其填入 <code>qc</code>。任务耗时与音频长度有关，处理期间复用查询接口；需要重新分析同一文件时设置 <code>reset=true</code>。</p>
- *                 <p>失败任务再次提交时会重新执行，无需设置 reset。只有在途任务和有效的成功结果会被复用；未发现具有说话人分离能力的服务端点时返回 HTTP 503。</p>
+ *                 <p>失败任务再次提交时会重新执行，无需设置 reset。处理中的任务和有效的成功结果会被复用。说话人分离服务暂不可用时返回 HTTP 503，可稍后重试。</p>
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/aigc/speech/diarization/{token}
@@ -272,7 +272,7 @@
  * @apiVersion 1.0.0
  *
  * @apiDescription 使用提交接口返回的 <code>queryCode</code> 查询说话者分析结果。<code>stateCode=7</code> 时继续等待，<code>0</code> 时读取 <code>result</code>，其他值按任务异常处理。
- *                 <p>文件下载、转码或时长读取失败返回 stateCode=32；单元未就绪为 30，单元通信失败为 31，其他执行故障为 9。失败不返回 result。有效的短音频或无语音音频允许 tracks 为空，但 duration 必须为正数；零时长不作为成功结果。</p>
+ *                 <p>stateCode=32 表示音频文件无法读取或处理，30 表示分析服务暂不可用，31 表示分析服务故障，9 表示其他执行故障。失败时不返回 result。短音频或无语音音频的 tracks 可能为空，成功结果中的 duration 须大于零。</p>
  *                 <p>按 <code>tracks[]</code> 的说话人标识和 <code>segment.start/end</code> 展示语音片段；时间单位为秒。片段文字位于 <code>recognition.text</code>，汇总数据位于 <code>indicator.speakers[]</code>。示例保留一个片段与一位说话人的指标，实际返回数量以音频内容为准。</p>
  *
  * @apiExample {url} 示例 URL
@@ -280,7 +280,7 @@
  *
  * @apiParam {String} token 授权令牌。
  *
- * @apiQuery {String} qc 提交接口返回的 queryCode。可用 <code>code</code> 作为兼容参数名。
+ * @apiQuery {String} qc 提交接口返回的 queryCode。也可使用参数名 <code>code</code>。
  *
  * @apiSuccess {String} queryCode 数据查询码。
  * @apiSuccess {Number} stateCode 操作状态码。
@@ -606,7 +606,7 @@
  *
  * @apiParam {String} token 授权令牌。
  *
- * @apiQuery {String} fc 提交情绪识别时使用的原文件码。可用 <code>code</code> 作为兼容参数名。
+ * @apiQuery {String} fc 提交情绪识别时使用的原文件码。也可使用参数名 <code>code</code>。
  *
  * @apiSuccess {String} fileCode 语音文件的文件码。
  * @apiSuccess {Number} stateCode 操作状态码。<code>7</code> 正在处理，<code>0</code> 处理完成。

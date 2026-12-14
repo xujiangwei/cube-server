@@ -58,10 +58,18 @@ public class GetChannelTask extends ServiceTask {
             return;
         }
         String code;
+        long imageTaskSn = 0;
         try {
             code = packet.data.getString("code");
             if (code.trim().isEmpty()) {
                 throw new IllegalArgumentException("Empty channel");
+            }
+            if (packet.data.has("imageTaskSn")) {
+                Object value = packet.data.get("imageTaskSn");
+                if (!(value instanceof Long || value instanceof Integer) || ((Number) value).longValue() <= 0) {
+                    throw new IllegalArgumentException("Invalid image task SN");
+                }
+                imageTaskSn = ((Number) value).longValue();
             }
         } catch (RuntimeException invalid) {
             this.cellet.speak(this.talkContext,
@@ -83,7 +91,13 @@ public class GetChannelTask extends ServiceTask {
             return;
         }
 
-        JSONObject data = channel.toInfo();
+        JSONObject data = imageTaskSn == 0 ? channel.toInfo() : channel.toImageTaskInfo(imageTaskSn);
+        if (data == null) {
+            this.cellet.speak(this.talkContext,
+                    this.makeResponse(dialect, packet, AIGCStateCode.NotFound.code, new JSONObject()));
+            markResponseTime();
+            return;
+        }
         data.remove("authToken");
         this.cellet.speak(this.talkContext,
                 this.makeResponse(dialect, packet, AIGCStateCode.Ok.code, data));

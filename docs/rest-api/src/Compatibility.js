@@ -255,7 +255,7 @@
  * @apiSuccess {Number} usage.prompt_tokens 实际输入词元数。
  * @apiSuccess {Number} usage.completion_tokens 实际生成词元数。
  * @apiSuccess {Number} usage.total_tokens 实际输入与输出词元总数。
- * @apiError (错误) {Object} error 对应协议错误；400 参数，401 鉴权，404 模型，413 大小，429 繁忙，502 后端，503 不可用，504 超时。
+ * @apiError (错误) {Object} error 协议规定的错误对象。HTTP 400 表示参数错误，401 表示认证失败，404 表示模型不存在，413 表示请求过大，429 表示繁忙，502 表示生成服务错误，503 表示服务暂不可用，504 表示请求超时。
  * @apiError (错误) {String} error.type 客户端错误为 invalid_request_error，服务端错误为 server_error。
  * @apiError (错误) {String} error.code 稳定的错误码，例如 invalid_request_error、model_not_found。
  * @apiError (错误) {String} error.message 错误说明。

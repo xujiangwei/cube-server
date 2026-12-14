@@ -1,6 +1,6 @@
 # 文档说明
 
-REST API 文档中的 dispatcher 业务请求示例统一使用 `http://211.157.179.37:7010`；其他服务地址的主机统一使用 `211.157.179.37`，协议、端口和路径按实际服务保留。新增或更新示例时遵循此约定。
+本文档说明 Cube REST API 的用途、请求参数、返回数据和错误处理。业务接口示例的基地址为 `http://211.157.179.37:7010`，调用时替换为服务提供方分配的实际地址。
 
 ## 认证与响应格式
 
@@ -17,9 +17,9 @@ REST API 文档中的 dispatcher 业务请求示例统一使用 `http://211.157.
 
 ### 用量查询的用户归属
 
-`GET /aigc/usage/:token?cid=<Contact ID>` 只允许查询当前 Token 自身触点的旧累计用量，`cid` 必须为正整数且与 Token 关联的 Contact ID 一致。可先调用 `GET /contact/get/:token?code=<同一个 Token>`，将响应的 `id` 用作 `cid`；查询其他触点时使用该触点自己的 Token，管理员跨用户查询使用 Console「AI 用量」。
+`GET /aigc/usage/:token?cid=<Contact ID>` 用于查询当前用户的累计用量。`cid` 必须为正整数，并与 Token 关联的 Contact ID 一致。可先调用 `GET /contact/get/:token?code=<同一个 Token>`，将响应的 `id` 用作 `cid`。查询其他用户时使用该用户自己的 Token，管理员跨用户查询使用 Console「AI 用量」。
 
-当前 Token 与 `cid` 不匹配也会返回 HTTP 400 和 `SERVER_FAILURE`，应先核对归属及令牌有效期，再排查服务故障。HTTP 200 且 `total=0`、`usages=[]` 是正常的空结果。完整参数和错误示例见 [查询用户用量](output/index.html#api-Data_Management-查询用户用量)，Console 账单与旧累计用量的区别见 [AI 用量说明](../ai-usage.md#业务-rest-用量查询)。
+Token 与 `cid` 不匹配时返回 HTTP 400 和 `SERVER_FAILURE`。请核对用户归属及令牌有效期，确认后仍失败时联系服务提供方。HTTP 200 且 `total=0`、`usages=[]` 是正常的空结果。完整参数和错误示例见 [查询用户用量](output/index.html#api-Data_Management-查询用户用量)。
 
 ## 常见接入流程
 
@@ -39,7 +39,7 @@ REST API 文档中的 dispatcher 业务请求示例统一使用 `http://211.157.
 
 ## 文本推理生成图片
 
-文生图分为「执行」和「查询」两个接口，共用路径 `/aigc/text2image/`，由 HTTP 方法区分。执行接口提交任务后立即返回操作序号，查询接口按序号返回状态与图片结果。先创建频道并在创建时指定文生图单元，再提交图片描述。下面示例使用 dispatcher 地址和占位 Token，调用时替换为实际值。
+文生图分为「执行」和「查询」两个接口，共用路径 `/aigc/text2image/`，由 HTTP 方法区分。执行接口提交任务后立即返回操作序号，查询接口按序号返回状态与图片结果。先创建频道并指定 `unit=GeneratingImage`，再提交图片描述。下面示例中的基地址和 Token 应替换为实际值。
 
 ```bash
 BASE='http://211.157.179.37:7010'
@@ -50,7 +50,7 @@ curl -sS -X POST "$BASE/aigc/channel/$TOKEN" \
   -d '{"participant":"image-client","unit":"GeneratingImage"}'
 ```
 
-保存返回的 `code` 作为频道码。提交时可以省略图片选项以使用服务端配置默认值，也可以显式指定四个整数选项。
+保存返回的 `code` 作为频道码。提交时可以省略图片选项以使用服务默认值，也可以显式指定四个整数选项。
 
 ```bash
 CHANNEL='<channel code>'
@@ -70,23 +70,25 @@ SN='<sn from execute response>'
 curl -sS "$BASE/aigc/text2image/$TOKEN?sn=$SN"
 ```
 
-查询应答同样包含 `sn`、`state` 和 `timestamp`。`state=7`（正在处理）或 `8`（正在推理）时继续等待；`state=0` 时在 `result` 中读取生成结果；其他值按接口的 status 说明处理。
+查询应答同样包含 `sn`、`state` 和 `timestamp`。`state=7`（正在处理）或 `8`（正在推理）时继续等待。`state=0` 时在 `result` 中读取生成结果，其他值按接口的状态码说明处理。
 
 `result.images[]` 给出每张图片的实际 `width`、`height`、`seed` 和 `fileLabel`。文件标签中的 `fileURL` 或 `fileSecureURL` 可直接下载图片，服务端也支持 `/filestorage/file/?token=<Token>&fc=<fileCode>`。`result.parameters` 保存本次实际生效的生成参数。
 
-结果在任务完成后一次性固化，后续用同一 `sn` 查询仍返回相同结果。请按 `sn` 保存任务，不要通过重复提交获取进度。同一时间一个频道只处理一个任务，重复提交返回 HTTP 429。
+每次任务使用独立的 `sn`，同一频道开始后续任务后仍可用此前的 `sn` 查询对应结果。任务完成后，多次查询返回相同的生成内容，文件地址使用当前查询者的有效令牌。查询者必须与提交者属于同一域、同一用户。同一时间一个频道只处理一个任务，重复提交返回 HTTP 429。
+
+任务自受理起可查询一小时，请在有效期内获取结果并保存需要的图片。服务重启可能使任务查询失效。尚未查询到最终结果时，频道失效也可能导致查询返回 HTTP 404。
 
 完整的受理和生成成功 JSON 示例见 [文本推理生成图片（执行）](output/index.html#api-Natural_Language_Processing-文本推理生成图片（执行）)与 [文本推理生成图片（查询）](output/index.html#api-Natural_Language_Processing-文本推理生成图片（查询）)。
 
-HTTP 错误按以下规则处理。400 表示参数或图片选项非法，401 表示 Token 缺失、无效或过期，403 表示 Token 不属于频道（执行）或缺少、非法的操作序号（查询），404 表示频道或任务不存在，429 表示频道正忙，502 表示服务应答结构错误，503 表示 service 或文生图单元未就绪，504 表示受理窗口内未收到服务应答。错误 JSON 的 `error.code` 保留 AIGC 状态码。宽高必须是 16 的倍数，seed 必须为 `0..4294967295` 的整数，像素总量和其他取值限制由服务端校验。
+HTTP 错误按以下规则处理。400 表示参数或图片选项非法，401 表示 Token 缺失、无效或过期，403 表示 Token 不属于频道或任务、缺少查询序号或序号格式错误，404 表示频道或任务不存在，429 表示频道正忙，502 表示服务返回的数据无效，503 表示图片生成服务暂不可用，504 表示提交或查询超时。生成执行失败通过 HTTP 200 内的非零终态 `state` 返回，查询发生 503、504 时可以稍后重试。错误 JSON 的 `error.code` 给出 AIGC 状态码。宽高必须是 16 的倍数，seed 必须为 `0..4294967295` 的整数，像素总量和其他取值限制以服务提供方公布的范围为准。
 
 每个接口在「请求示例」的第一项提供一个完整的示例 URL。HTTP 方法见条目标题。将 URL 中的 `{token}`、`{runId}` 等占位符替换为实际值。路径、查询、请求体和请求头参数分别说明。根据能力选择对应的 JSON 示例，保留该场景所需的字段。GET 查询使用 URL 参数，上传文件使用原始字节。长报告和量表的响应示例保留代表性条目，实际界面应遍历全部返回数据。
 
-## Harness 方案与接入
+## Harness 接入
 
-任务接口见 [Harness 任务 API](src/Harness.md)及生成站点；执行中补充、主动问答、游标恢复与后续任务见[互动方案](../../service-harness/INTERACTION.md)。配置和安装见[部署指南](../../service-harness/BUSINESS-DEPLOYMENT.md)，可直接运行的对话界面见[客户端](../../../harness/client/README.md)。接口源码以 `src/Harness.js` 为准，方案文档维护完整语义和使用边界。
+Harness 支持创建异步任务、补充输入、回答问题、审批和获取生成文件。完整参数与示例见 [Harness 任务 API](output/index.html#api-Harness)，业务接入步骤见[智能体接入开发教程](../../../tutorials/README.md)。
 
-PDF、图片、表格、报告、OCR 和音频转写复用 Input、任务和 Artifact 接口。参数和限制见[文件处理能力](../../service-harness/FILE-PROCESSING.md)，接入步骤见[教程](../../../tutorials/src/content/docs/reference/file-processing.md)。
+处理 PDF、图片、表格、报告、OCR 和音频转写时，先上传输入文件，再创建任务，最后通过产物接口获取生成文件。完整流程见[文件处理教程](../../../tutorials/src/content/docs/reference/file-processing.md)。
 
 ## 专项检测 SpecializedDetection
 
@@ -116,11 +118,7 @@ PDF、图片、表格、报告、OCR 和音频转写复用 Input、任务和 Art
 
 ## 覆盖范围
 
-本文档覆盖 dispatcher 的 AIGC 业务面，以及触点、文件、风控、CV、Forest、Harness 与 `/v1` 兼容层。
-
-以下端点已在 dispatcher 注册，但**不在本文档范围内**（内部或半内部使用，无对外承诺）：`/hub/*`、`/robodroid/*`、`/ferry/gnosis/`、`/file/media/`、`/file/source/`、`/file/steganographic/`、`/sharing/`、`/doc/api/`、`/static/`、`/aigc/module/*`（`module.rest.enabled` 控制的兜底通道，默认关闭）。
-
-以下端点属于业务面但尚未编写条目，需要时按源码补：`/aigc/chart/`（说话人视图）、`/aigc/cot/`、`/aigc/painting/label`、`/aigc/psychology/painting`、`/aigc/psychology/report/page`、`/aigc/psychology/report/remark`、`/aigc/psychology/report/state`、`/aigc/copilot/{apply,dispose,sheet}`、`/aigc/stream/{apply,stop,caption,strategy}`、`/aigc/speech/analysis`、`/aigc/speech/diarization/opt/`、`/aigc/facial/expression`、`/aigc/context/inference`、`/aigc/component/event`、`/aigc/queue/`、`/aigc/search/result/`、`/aigc/stop/`、`/aigc/knowledge/{doc,segment,backup,article,article/category,generate}`、`/app/{chat,change,config,customer,schedule,session,evaluate,inject,keepalive,membership,user/modify,user/profile,user/signout,verify,version,asciiart,emotion,wordcloud}`、`/cv/{object/detect,estimation/pose,estimation/hand,clippaper}`。
+本文档提供自然语言处理、文生图、多模态分析、语音处理、知识库、心理测评、专项检测、森林分析、Harness 任务、用户与文件管理、风控、计算机视觉以及 OpenAI 和 Claude 兼容接口的调用说明。可从阅读器首页按分组浏览，或按接口名称、路径和参数搜索。
 
 ## 多模态图片与实时视频
 
@@ -135,23 +133,23 @@ PDF、图片、表格、报告、OCR 和音频转写复用 Input、任务和 Art
 
 实时会话全部使用 POST：`start` → 保存字符串 `streamId` → `status` 确认状态 → 接收结果 → 按需 `update` → `stop` → `status` 确认 `stopped` 或 `failed`。查询和停止时 `input.content` 可省略或传 `""`，`input.files/history` 可省略或传 `[]`；控制请求的 `option` 仅接受 `operation`、`streamId`。沿用创建会话的用户身份、频道和模型，同一频道顺序发送控制请求。`sn` 是请求流水号，不能用来代替 `streamId`。
 
-Omni 请求统一使用 `option.operation/task/parameters/output`，旧的平铺 `lang/mode/bboxList`、`callbackUrl/outputUrl` 以及 `detect/ground_gui` 等旧任务名不再支持。REST 的 `files` 接受已上传的文件码或服务端可访问的 HTTP(S) 媒体 URL。`content` 中的 URL 按提示词原样传递。
+Omni 请求通过 `input.option.operation` 选择操作，通过 `task` 选择分析任务，将扩展参数放入 `parameters`，将结果接收配置放入 `output`。`input.files` 接受已上传的文件码或服务端可访问的 HTTP(S) 媒体 URL，`input.content` 用于填写问题或目标描述。
 
 用 `OmniVL` 或 `OmniMultimodal` 做图片问答时，将一张或多张图片的文件码或 URL 放入 `input.files`。两种来源可混用，图片按数组顺序提供给模型。`OmniVL` 的单次请求可分析一组图片或一个视频。图片默认每个文件不超过 512 MiB，单次请求合计不超过 33177600 源像素。URL 下载还受文件存储的 50 MiB 上限约束。
 
-OmniVL 视频文件默认不超过 512 MiB、3600 秒及 33177600 源像素，须有可用视频轨道和有限正时长。服务端默认最多抽取 32 帧，按比例缩小至不超过 1280×720；探测与解码共用默认 30 秒时限。实际限额由服务提供方配置，不能通过请求参数修改。视频不符时压缩、裁剪或转码后重新上传；繁忙时延迟重试。
+OmniVL 视频文件默认不超过 512 MiB、3600 秒及 33177600 源像素，须有可播放的视频轨道且时长大于零。分析画面默认不超过 1280×720，视频分析覆盖选取的画面。实际限制以服务提供方公布的范围为准。视频超出限制时压缩、裁剪或转码后重新上传，繁忙时延迟重试。
 
-OmniVL 与 OmniPerception 的 HTTP 回调在结果准备完成后异步发送，每个会话最多一个在途请求，并保留最新待发送结果。新结果会取消旧请求及其重试，中间结果可能被覆盖；`stop` 取消未完成回调，Perception 的 `update` 也使旧版本回调失效。回调不保证逐条送达或重启后补发；取消连接不能撤回接收端已执行的业务。按 OmniVL 的 `(streamId, sequence)` 或 Perception 的 `eventId` 持久化去重，保存成功后返回 2xx。默认每次尝试总时限 10 秒、最多 3 次（含首次），仅网络错误、408、429、5xx 重试，不跟随重定向；实际策略由服务提供方配置。
+OmniVL 与 OmniPerception 通过 HTTP 回调异步发送结果。发送期间优先保留最新结果，中间结果可能被替代，回调序号可能不连续。`stop` 后尚未完成的回调会取消，Perception 的 `update` 也会使此前提示词对应的待发送结果失效。回调可能重复投递，服务重启后不补发。按 OmniVL 的 `(streamId, sequence)` 或 Perception 的 `eventId` 去重，保存成功后返回 2xx。默认每次尝试总时限 10 秒、最多 3 次（含首次），仅网络错误、408、429、5xx 重试。接收地址应直接返回响应，避免重定向。实际策略以服务提供方公布的值为准。停止或更新会话后，接收端已处理的回调仍然有效。
 
-OmniPerception 只有命中目标时才发送 PNG，从 PNG 的 `vlm_meta` 读取 JSON。PNG 是按预算缩放后的分析画面，默认不超过 1920×1080，框坐标相对于该 PNG；默认超过 20 MiB 不推送。未命中时推理结束后至少等待 1 秒，命中后至少等待 `intervalSeconds` 秒再检测，HTTP 耗时不延长间隔。OmniVL 的回调包含实际推理使用的 `queryVersion`；非空短回答仍会发送，空回答按失败处理，不能视为“无变化”。
+OmniPerception 只有命中目标时才发送 PNG，从 PNG 的 `vlm_meta` 读取 JSON。PNG 为分析画面，默认不超过 1920×1080，框坐标相对于该 PNG，默认超过 20 MiB 时无法推送。未命中时分析结束后至少等待 1 秒，命中后至少等待 `intervalSeconds` 秒再检测，HTTP 耗时不延长间隔。OmniVL 的回调包含分析时使用的 `queryVersion`。空回答表示分析失败。
 
-成功查询会话时返回 HTTP 200。用 `resultPayload.status` 判断会话状态。`starting` 表示会话已创建，`stopping` 仍需继续查询。OmniVL 的 `paused` 也是可恢复状态：`pauseReason=accountingUnavailable` 时暂停新的推理并重试用量处理；无 HTTP 回调且服务事件投递失败时为 `deliveryUnavailable`，保留一个已计算结果重试，不重复推理。继续查询 `status`，检查 `lastError`、`pendingResults`、`accountingFailures` 与 `eventFailures`。
+成功查询会话时返回 HTTP 200。用 `resultPayload.status` 判断会话状态。`starting` 表示会话已创建，`stopping` 仍需继续查询。OmniVL 返回 `paused` 时会自动尝试恢复，`pauseReason=accountingUnavailable` 表示用量处理暂不可用，`deliveryUnavailable` 表示结果暂时无法送达。继续查询 `status` 并检查 `lastError`，持续未恢复时联系服务提供方。
 
-未收到回调时结合 `pendingCallbacks`、`supersededCallbacks`（新结果替代或 Perception 更新失效）、`cancelledCallbacks`（停止取消）与 `callbackFailures` 判断；成功投递读取 OmniVL 的 `successfulCallbacks` 或 Perception 的 `postedFrames`。视频会因预算或积压丢帧，OmniVL 另提供 `bufferedBytes`、`peakBufferedBytes`、`droppedSegments` 和 `droppedFrames`。启动和控制请求应按各模型的字段限制分别构造，不要直接复用整份启动选项。
+未收到回调时查看 `pendingCallbacks`、`supersededCallbacks`、`cancelledCallbacks` 与 `callbackFailures`，分别了解等待发送、被替代、被取消和失败的结果数量。成功投递数读取 OmniVL 的 `successfulCallbacks` 或 Perception 的 `postedFrames`。视频分析可能跳过部分画面，可通过 `droppedSegments` 和 `droppedFrames` 查看数量。启动和控制请求应按各模型的字段要求构造。
 
-`idleTimeoutSeconds` 是实际生效的无画面时限，取节点配置与两个有效采样间隔的较大值。OmniGround、OmniPerception 和 OmniVL 从会话创建开始计时，包含探测和首帧等待。收到完整帧后从最近一次收帧时间起算，重连期间沿用当前的起算时间。`lastDataAt` 在首帧到达前为 `null`。
+`idleTimeoutSeconds` 是实际生效的无画面超时秒数。OmniGround、OmniPerception 和 OmniVL 从会话创建开始计时，包含首次画面等待时间。收到完整帧后从最近一次收帧时间起算，重连期间沿用当前的起算时间。`lastDataAt` 在首帧到达前为 `null`。
 
-接口条目包含计数、区域描述、OCR、问答、未检出目标的应答，以及实时会话、暂停状态、回调统计和 PNG 元数据读取示例。单次推理接口的执行失败返回 HTTP 400，请求体解析失败返回 403，认证失败返回 401，响应体可能为空。实时接口的 POST 错误详情位于 `error`。HTTP 503 表示繁忙或服务暂不可用。OmniVL 启动返回 504 且带 `error.streamId` 时，用该 ID 查询状态再决定是否重新启动。
+接口条目包含计数、区域描述、OCR、问答、未检出目标的应答，以及实时会话、暂停状态、回调统计和 PNG 元数据读取示例。多模态接口的错误详情位于 `error`。HTTP 400 表示请求格式、参数或文件无效，401 表示认证失败，403 表示资源授权信息不匹配，404 表示资源不存在，502 表示分析失败或返回的数据无效，503 表示繁忙或服务暂不可用，504 表示请求超时。OmniVL 启动返回 504 且带 `error.streamId` 时，用该 ID 查询状态再决定是否重新启动。
 
 ### 对比两张地面图片
 
@@ -159,7 +157,7 @@ OmniPerception 只有命中目标时才发送 PNG，从 PNG 的 `vlm_meta` 读�
 
 ## GUI 元素定位 OmniGround
 
-使用 dispatcher 的 `POST /multimodal/base/{token}` 调用 `gui_grounding`，可在界面截图中定位按钮、输入框、图标等元素。先创建频道并取得频道码，将截图上传后的文件码或服务端可访问的图片 URL 放入 `input.files`，用 `input.content` 描述目标元素，指定 `input.unit="OmniGround"`、`input.option.task="gui_grounding"`。
+使用 `POST /multimodal/base/{token}` 调用 `gui_grounding`，可在界面截图中定位按钮、输入框、图标等元素。先创建频道并取得频道码，将截图上传后的文件码或服务端可访问的图片 URL 放入 `input.files`，用 `input.content` 描述目标元素，指定 `input.unit="OmniGround"`、`input.option.task="gui_grounding"`。
 
 `input.option.parameters.outputType` 默认为 `box`，从 `resultPayload.refs[].boxes` 读取边界框；设为 `point` 时，从 `resultPayload.refs[].points` 读取定位点。结果使用原图像素坐标，图片尺寸见 `resultPayload.width`、`resultPayload.height`。该接口直接返回业务 JSON；GUI 定位只返回位置，不执行点击或输入操作。
 
@@ -174,7 +172,7 @@ OmniForest 支持树冠检测和实例分割。选择下表中的 URL，等待�
 | `POST /aigc/forest/detect/{token}` | `detection` | 树冠数量和检测框。 [检测树冠](output/index.html#api-Forest-ForestDetect) |
 | `POST /aigc/forest/segment/{token}` | `segment` | 树冠数量、检测框和多边形轮廓。 [分割树冠](output/index.html#api-Forest-ForestSegment) |
 
-下列请求均使用 dispatcher 的业务 REST 地址。将示例中的地址和 `{token}` 替换为实际值。如果获取令牌时指定了设备信息，森林接口应携带对应的 `x-baize-api-device` 和 `x-baize-api-platform` 请求头。
+下列请求均使用业务基地址。将示例中的地址和 `{token}` 替换为实际值。如果获取令牌时指定了设备信息，森林接口应携带对应的 `x-baize-api-device` 和 `x-baize-api-platform` 请求头。
 
 ### 第一步 - 查询森林能力
 
@@ -240,7 +238,7 @@ OmniForest 支持树冠检测和实例分割。选择下表中的 URL，等待�
 
 Harness 支持异步任务、补充输入、审批及文件交付。全部业务接口使用 `http://211.157.179.37:7010/harness/v1` 和 Cube 用户令牌，参数与示例见 [Harness 接口文档](output/index.html#api-Harness)。
 
-推荐接入流程：
+按以下步骤接入。
 
 1. 查询任务能力目录，确定可用模型、执行器及技能；省略选择时使用默认值。
 2. 有附件时依次创建输入文件会话、上传内容、确认就绪，保存 `inputId`。
@@ -250,13 +248,11 @@ Harness 支持异步任务、补充输入、审批及文件交付。全部业务
 
 POST/PUT 请求必须带 `Idempotency-Key`；同一次操作重试时保持键和内容一致。取消、恢复、审批前先查询任务，使用最新 `snapshot.version`。文件、反馈和诊断能力是否开放以服务提供方开通情况为准。
 
-### 生成 API 文档
+### 阅读与本地预览
 
-接口说明面向应用开发者，先说明用途、调用前提、参数选择、结果读取和错误处理。每个方法与路径只维护一个完整的 `@apiExample {url} 示例 URL`，放在请求示例的第一项。常用能力的完整请求体使用 `@apiExample {json}`，其他能力使用 `@apiParamExample {json}`。标题写明用途。标记为 JSON 的请求与响应示例必须可直接解析。服务端选用的模型与权重、部署配置、内部通信、调度和存储机制写入相应工程的维护文档。
+在线文档通过业务基地址下的 `/doc/api/` 或 `/doc/api/index.html` 访问。页面支持按分组浏览、搜索接口以及查看完整请求和响应示例。
 
-维护字段说明时，固定结构的 `Object` 应逐项声明 `parent.child`，对象数组使用 `Object[]` 并声明数组元素的子字段；同时说明条件返回、可空值及计量单位。开放的键值对象应写明字段由谁定义、值类型和 JSON 示例，不能仅写“对象”或“扩展数据”。字段以服务端的实际序列化结果为准，复用注释时需保留正确的嵌套路径。
-
-只需安装 **Node.js 18 或更新版本（含 npm）**，然后在本目录执行一个脚本：
+需要本地预览时，安装 **Node.js 18 或更新版本（含 npm）**，然后在本目录执行对应脚本。
 
 ```powershell
 # Windows PowerShell
@@ -268,27 +264,11 @@ POST/PUT 请求必须带 `Idempotency-Key`；同一次操作重试时保持键�
 ./build.sh
 ```
 
-脚本自动安装锁定的构建依赖（首次运行需要联网，依赖未变时复用），解析 `src/*.js` 中的 apiDoc 注释，生成 `output/`，并同步到 `dispatcher/assets/doc/`。无需全局安装 apiDoc，也无需手工复制。运行 dispatcher 后，继续通过 **`/doc/api/`** 或 **`/doc/api/index.html`** 阅读；也可以直接打开 `output/index.html`。
+首次构建需要联网安装依赖。构建完成后打开 `output/index.html` 阅读。
 
-页面提供分组概览和单接口详情，只加载当前接口正文。左侧搜索覆盖名称、路径、方法、摘要与参数名，支持组合查询（如 `POST detection`、`callbackUrl specialized`）、方法和分组筛选、中文输入、`↑/↓` 选择与 `Enter` 打开；`/` 或 `Ctrl/Cmd+K` 聚焦搜索，`Esc` 返回目录。已有 `#api-分组-接口名` 链接保持可用，浏览器前进、后退及刷新均可定位。
+左侧搜索支持名称、路径、方法和参数名，可组合查询（如 `POST detection`），也可按方法和分组筛选。按 `/` 或 `Ctrl/Cmd+K` 聚焦搜索，使用 `↑/↓` 选择结果，按 `Enter` 打开，按 `Esc` 返回目录。接口页面可通过地址栏中的 `#api-分组-接口名` 收藏和分享。
 
-所有接口的「请求示例」都先显示可复制的「示例 URL」。在 URL 下方可展开各场景的请求示例。页面右上角可打印当前接口，`output/print.html` 提供完整静态打印视图。跨接口查找请使用全局搜索，浏览器自带查找覆盖当前加载的正文。专项检测与其他接口统一从阅读器的分组目录进入。
-
-仅生成预览而不更新 dispatcher 时，Windows 使用 `./build.ps1 -NoSync`，Linux/macOS 使用 `./build.sh --no-sync`。`npm run build` 与默认脚本相同，生成并同步；`npm test` 验证搜索与内容完整性，`npm run test:browser` 验证浏览器交互（默认使用本机 Chrome/Edge；其他环境可先运行 `npx playwright install chromium`，或通过 `CUBE_DOCS_BROWSER` 指定浏览器可执行文件）。
-
-目录用途如下：
-
-| 目录 / 文件 | 用途 |
-| --- | --- |
-| `src/` | 当前接口说明的 apiDoc 注释源码 |
-| `reader/` | 新版阅读器、构建器与验证脚本 |
-| `README.md` | 仓库内的文档说明与构建指南 |
-| `apidoc.json`、`package.json`、`package-lock.json` | 当前文档元信息和锁定的构建依赖 |
-| `build.ps1`、`build.sh` | 新版一键构建入口 |
-| `output/` | 生成好的可发布文件，可将整个目录直接部署到静态站点 |
-| `old/` | 旧版页面、主题、配置与构建脚本归档，默认构建不使用也不发布 |
-
-`output/` 和 `dispatcher/assets/doc/` 均由构建脚本管理，每次构建会清理过期及非产物文件，确保两个目录只包含统一阅读器、接口内容、浏览器资源和完整打印页。`README.md` 仅在仓库内阅读，不构建独立 HTML。接口注释源码、构建脚本、依赖与构建清单均不复制到发布目录。请在上述源码目录中修改文档，再执行构建；不要手工编辑发布目录或在其中存放其他文件。
+各接口的「请求示例」首先提供可复制的「示例 URL」，下方可展开不同场景的请求体。页面右上角可打印当前接口，`output/print.html` 提供全部接口的打印视图。跨接口查找请使用文档搜索。
 
 ## OpenAI 与 Claude SDK 兼容
 
@@ -298,15 +278,13 @@ POST/PUT 请求必须带 `Idempotency-Key`；同一次操作重试时保持键�
 
 ## 以对话方式进行绘画解读
 
-该文档用于说明如何开发基于对话的方式进行心理学绘画测试。
+通过互动对话收集受测信息，并生成绘画心理分析报告。
 
-以下步骤是一个标准的数据处理流程：
-
-1. 上传绘画文件；
-2. 调用 `/aigc/psychology/converse` 接口，使用该接口提交提示词和上传文件的文件码；
-3. 如果提示词信息不足，`AiXinLi模型`会引导补全信息，这个过程是一个正常的对话交互过程，使用 `/aigc/psychology/converse` 接口；
-4. 进入推理流程后，UI应该进入等待状态，UI程序轮询 `/aigc/psychology/report/part` 接口获取报告状态和数据。
-5. 使用返回的报告内容数据填充到UI程序。
+1. 上传绘画文件，保存文件码。
+2. 调用 `/aigc/psychology/converse/{token}`，提交提示词和文件码。
+3. 需要补充信息时，向用户展示回答，并通过同一对话接口继续提交用户输入。
+4. 开始生成报告后，在界面显示等待状态，并轮询 `/aigc/psychology/report/part/{token}` 获取报告状态和内容。
+5. 使用返回的报告内容更新界面。
 
 
 ### 第一步 - 上传绘画文件
@@ -333,31 +311,27 @@ POST/PUT 请求必须带 `Idempotency-Key`；同一次操作重试时保持键�
 }
 ```
 
-通用对话路径使用 `context` 和 `relation`。省略旧版的 `relations` 数组时必须提交 `relation`。仅携带绘画文件时可传空对象 `{}`。
+提交绘画进行对话时，使用 `context` 指定文件，并填写 `relation`。尚未关联报告或用户资料时，`relation` 可传空对象 `{}`。
 
-**提示 2**：频道码 `channelCode` 是管理对话和查询对话记录的唯一标识，因此 UI 程序应当有统一的管理机制。另推荐频道码如示例所示采用 **16 位**随机字符串。（请求体同时接受 `channel` 作为 `channelCode` 的别名。）
+保存 `channelCode` 以关联后续对话和查询记录。频道码建议使用与示例相同的 **16 位**随机字符串，也可在请求体中使用 `channel` 作为参数名。
 
 
 ### 第三步 - 根据模型返回数据判断如何进行交互
 
-经过第二步调用，`AiXinLi模型`会根据提示词推理是否开始进行绘画心理学推理任务。
+读取 `answer` 并展示给用户。需要受测人的年龄、性别等信息时，回答会提示补充，应用通过同一对话接口继续提交用户输入。
 
-进行绘画心理学推理时，模型需要知道被测人的年龄和性别等信息，因此在返回数据的`answer`字段会提示用户告知这些必要信息。
-
-在程序中，应当通过判断返回数据是否有`context`字段，同时`context.inferring`的值是否为`true`，依此判断模型是否开始进行子任务推理。如果没有进入子任务推理，则按照正常的对话交互流程进行相关UI操作。
+当响应包含 `context` 且 `context.inferring=true` 时，表示已开始生成报告，界面应显示等待状态。其余情况继续对话。
 
 
-### 第四步 - 获取子任务推理数据
+### 第四步 - 查询分析报告
 
-如果`context.inferring`为`true`值，表示模型开始进行子任务推理，此时UI应当进入等待状态，这时如果UI程序继续提交对话会被服务器拒收。
+`context.inferring=true` 时，应用应等待报告生成。生成期间继续提交对话会被拒绝。
 
-进入推理后，遍历 `context.resources[].payload.attachments[]`，取 `type="PsychologyReport"` 的附件 `id` 作为 `sn`，设置 `content=true` 查询报告内容。 [获取报告指定部分信息](output/index.html#api-Psychology-%E8%8E%B7%E5%8F%96%E6%8A%A5%E5%91%8A%E6%8C%87%E5%AE%9A%E9%83%A8%E5%88%86%E4%BF%A1%E6%81%AF)
+遍历 `context.resources[].payload.attachments[]`，取 `type="PsychologyReport"` 的附件 `id` 作为 `sn`，设置 `content=true` 查询报告内容。 [获取报告指定部分信息](output/index.html#api-Psychology-%E8%8E%B7%E5%8F%96%E6%8A%A5%E5%91%8A%E6%8C%87%E5%AE%9A%E9%83%A8%E5%88%86%E4%BF%A1%E6%81%AF)
 
-接口返回的数据中，`state`表示推理状态。当状态为`0`值时，字段`content`即为推理后的内容，该内容格式为**Markdown**格式。
+查询响应中的 `state=0` 表示报告已完成，`content` 为 **Markdown** 格式的报告内容。
 
 
 ### 第五步 - 显示报告数据
 
-通过 [获取报告指定部分信息](output/index.html#api-Psychology-%E8%8E%B7%E5%8F%96%E6%8A%A5%E5%91%8A%E6%8C%87%E5%AE%9A%E9%83%A8%E5%88%86%E4%BF%A1%E6%81%AF) 接口获取到`content`数据，进行**Markdown**渲染显示。
-
-至此对话方式推理报告就完成了。
+通过 [获取报告指定部分信息](output/index.html#api-Psychology-%E8%8E%B7%E5%8F%96%E6%8A%A5%E5%91%8A%E6%8C%87%E5%AE%9A%E9%83%A8%E5%88%86%E4%BF%A1%E6%81%AF) 接口获取到的 `content` 数据，以 **Markdown** 格式渲染显示。

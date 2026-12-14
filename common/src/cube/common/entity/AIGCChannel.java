@@ -17,8 +17,10 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -114,6 +116,9 @@ public class AIGCChannel extends Entity {
      */
     private JSONObject imageTask;
 
+    /** 频道存活期间按 SN 保存各次图像任务的状态。 */
+    private final Map<Long, JSONObject> imageTasks = new HashMap<>();
+
     /**
      * 创建通道。
      *
@@ -181,6 +186,7 @@ public class AIGCChannel extends Entity {
         this.lastUnitMetaSn = json.has("lastMetaSn") ? json.getLong("lastMetaSn") : 0;
         if (json.has("imageTask")) {
             this.imageTask = new JSONObject(json.getJSONObject("imageTask").toString());
+            this.imageTasks.put(this.imageTask.getLong("sn"), this.imageTask);
         }
 
         if (json.has("lastRecord")) {
@@ -371,7 +377,23 @@ public class AIGCChannel extends Entity {
         this.activeTimestamp = System.currentTimeMillis();
         this.imageTask = new JSONObject().put("sn", sn).put("unit", unit)
                 .put("status", "queued").put("stateCode", AIGCStateCode.Processing.code);
+        this.imageTasks.put(sn, this.imageTask);
         return true;
+    }
+
+    /** 按任务 SN 返回状态与对应记录，供异步句柄查询使用。 */
+    public synchronized JSONObject toImageTaskInfo(long sn) {
+        JSONObject task = this.imageTasks.get(sn);
+        if (task == null) {
+            return null;
+        }
+        JSONObject info = new JSONObject().put("code", this.code)
+                .put("imageTask", new JSONObject(task.toString()));
+        GeneratingRecord record = this.getRecord(sn);
+        if (record != null) {
+            info.put("lastRecord", record.toJSON());
+        }
+        return info;
     }
 
     public synchronized boolean hasActiveImageTask() {

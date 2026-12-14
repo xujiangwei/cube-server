@@ -42,7 +42,7 @@
  * @apiSuccess (202) {String} state queued、running、waiting_input、waiting_approval、cancelling、reconciling、succeeded、failed、cancelled 或 timed_out。
  * @apiSuccess (202) {String} executionSettlement 执行确认状态：pending 为等待确认，confirmed 为已确认，unknown 为尚无法确认；可通过查询任务获取后续变化。
  * @apiSuccess (202) {Number} inputRevision 当前有效用户输入版本，初始为 0。
- * @apiSuccess (202) {Number} appliedInputRevision 已绑定到模型上下文或可信宿主规划的输入水位。
+ * @apiSuccess (202) {Number} appliedInputRevision 任务已采纳的输入版本，用于确认补充要求是否已生效。
  * @apiSuccess (202) {String} executionProfileVersion 本次任务采用的执行配置版本，仅供诊断关联。
  * @apiSuccess (202) {Object} selection 本次任务实际选择的模型、执行器、技能和工具。
  * @apiSuccess (202) {Object} selection.model 模型名称和版本。
@@ -79,7 +79,7 @@
  * @apiVersion 1.0.0
  * @apiDescription 查询任务服务是否可用以及当前可接收的任务量，可用于进入任务页面时展示服务状态。
  *                 <p><code>runsReady=true</code> 表示当前可受理任务，仍需结合 <code>capacity.available</code> 判断空闲容量。未就绪或容量为零时应暂缓提交，并在稍后重新查询；创建任务时仍可能返回繁忙错误。</p>
- *                 <p>选择模型、执行器和技能请使用<a href="#api-Harness-HarnessTaskProfiles">查询模型、执行器及授权能力</a>接口。<code>registeredWorkers</code>、<code>capacity.backends</code> 和 <code>files</code> 为诊断明细，普通接入无需据此选择服务节点。</p>
+ *                 <p>创建任务时，从<a href="#api-Harness-HarnessTaskProfiles">查询模型、执行器及授权能力</a>接口选择可用项。排查服务或文件问题时，可将本接口返回的状态信息提供给服务提供方。</p>
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/harness/v1/capabilities
@@ -87,35 +87,35 @@
  * @apiUse HarnessAuth
  * @apiSuccess {String} service 服务名称。
  * @apiSuccess {Number} protocolVersion 能力协议版本，仅供诊断关联。
- * @apiSuccess {String} execution 服务执行模式标识，可能为 scripted、resource-loop 或 trusted-tool-loop；创建任务无需填写。
- * @apiSuccess {Object[]} registeredWorkers 已注册单元；按角色返回身份、ready 状态、能力和容量信息。
- * @apiSuccess {String} registeredWorkers.workerId 注册单元 ID；同一角色可存在多个独立单元。
- * @apiSuccess {String} registeredWorkers.instanceId 此次服务节点的实例标识，仅供诊断关联。
- * @apiSuccess {String} registeredWorkers.role 单元角色，如 model 或 runner。
+ * @apiSuccess {String} execution 服务运行方式标识，取值为 scripted、resource-loop 或 trusted-tool-loop，供排查问题时使用。
+ * @apiSuccess {Object[]} registeredWorkers 服务实例列表，包含角色、可用状态、能力和容量信息。
+ * @apiSuccess {String} registeredWorkers.workerId 服务实例 ID。
+ * @apiSuccess {String} registeredWorkers.instanceId 实例本次运行的标识，供排查问题时使用。
+ * @apiSuccess {String} registeredWorkers.role 实例角色，model 表示模型服务，runner 表示工具执行服务。
  * @apiSuccess {Number} registeredWorkers.transportId 服务连接标识，仅供诊断关联。
- * @apiSuccess {Boolean} registeredWorkers.draining 是否正排空任务。
- * @apiSuccess {Number} registeredWorkers.leaseRemainingMs 租约剩余有效时间，单位：毫秒。
+ * @apiSuccess {Boolean} registeredWorkers.draining 是否正在结束当前任务并停止接收新任务。
+ * @apiSuccess {Number} registeredWorkers.leaseRemainingMs 实例注册的剩余有效时间，单位为毫秒。
  * @apiSuccess {Boolean} registeredWorkers.ready 是否可接收与其能力匹配的任务。
- * @apiSuccess {Boolean} [registeredWorkers.registered] 节点是否已登记可用能力；部分节点不返回此字段。
- * @apiSuccess {String[]} [registeredWorkers.capabilities] 基础/模型单元的能力标识列表。
- * @apiSuccess {Boolean} [registeredWorkers.healthy] 服务节点是否健康。
- * @apiSuccess {Object} [registeredWorkers.descriptor] 模型节点的能力描述；部分节点不返回此字段。
+ * @apiSuccess {Boolean} [registeredWorkers.registered] 实例是否已登记可用能力，部分实例返回。
+ * @apiSuccess {String[]} [registeredWorkers.capabilities] 支持的能力标识列表。
+ * @apiSuccess {Boolean} [registeredWorkers.healthy] 服务实例是否健康。
+ * @apiSuccess {Object} [registeredWorkers.descriptor] 模型能力信息，部分实例返回。
  * @apiSuccess {String} registeredWorkers.descriptor.model 模型 ID。
  * @apiSuccess {String} registeredWorkers.descriptor.backendId 推理服务标识，仅供诊断关联。
  * @apiSuccess {Number} registeredWorkers.descriptor.capacity 对应推理服务的总并发容量。
- * @apiSuccess {Number} registeredWorkers.descriptor.protocolVersion 模型节点支持的协议版本，仅供诊断。
- * @apiSuccess {String} [registeredWorkers.descriptor.adapter] 模型接入适配器名称。
- * @apiSuccess {String} [registeredWorkers.runtimeId] Runner 关联的执行器 ID。
- * @apiSuccess {String} [registeredWorkers.runnerType] Runner 类型 tool 或 sandbox。
- * @apiSuccess {Number} [registeredWorkers.capacity] Runner 总容量。
- * @apiSuccess {Number} [registeredWorkers.occupied] Runner 已占用量。
- * @apiSuccess {Number} [registeredWorkers.available] Runner 当前可用量。
+ * @apiSuccess {Number} registeredWorkers.descriptor.protocolVersion 模型服务协议版本，供排查问题时使用。
+ * @apiSuccess {String} [registeredWorkers.descriptor.adapter] 模型接入方式标识，供排查问题时使用。
+ * @apiSuccess {String} [registeredWorkers.runtimeId] 关联的执行器 ID。
+ * @apiSuccess {String} [registeredWorkers.runnerType] 工具执行类型，取值为 tool 或 sandbox。
+ * @apiSuccess {Number} [registeredWorkers.capacity] 工具执行的总容量。
+ * @apiSuccess {Number} [registeredWorkers.occupied] 已占用的工具执行量。
+ * @apiSuccess {Number} [registeredWorkers.available] 当前可用的工具执行量。
  * @apiSuccess {Boolean} infrastructureReady 服务基础状态是否正常；是否可创建任务请读取 runsReady。
  * @apiSuccess {Boolean} runsReady 当前是否可受理任务；指定模型和执行器的可用性还应查询任务能力目录。
  * @apiSuccess {Boolean} [accepting] 服务当前是否接受新任务。
  * @apiSuccess {String[]} [runnerTypes] 当前支持的工具执行类型列表，仅供诊断。
  * @apiSuccess {Object} [capacity] 当前任务容量；未提供容量信息时可省略。
- * @apiSuccess {Number} capacity.registeredUnits 注册的模型单元数。
+ * @apiSuccess {Number} capacity.registeredUnits 已登记的模型服务数量。
  * @apiSuccess {Number} capacity.available 当前可用执行量。
  * @apiSuccess {Number} capacity.executableConcurrency 实际可执行并发。
  * @apiSuccess {Object[]} capacity.backends 推理服务容量明细；普通调用读取顶层 available 即可。
@@ -124,9 +124,9 @@
  * @apiSuccess {Number} capacity.backends.occupied 正在执行的推理数量。
  * @apiSuccess {Number} capacity.backends.processingSlots 已就绪的请求处理数。
  * @apiSuccess {Number} capacity.backends.processingAvailable 当前空闲的请求处理数。
- * @apiSuccess {Number} capacity.backends.inferenceUnits 当前注册并可用于本后端的推理容量。
+ * @apiSuccess {Number} capacity.backends.inferenceUnits 该推理服务已登记的推理容量。
  * @apiSuccess {Number} capacity.backends.inferenceAvailable 当前可用的推理容量。
- * @apiSuccess {Number} capacity.backends.readyUnits 就绪处理槽数，与 processingSlots 一致。
+ * @apiSuccess {Number} capacity.backends.readyUnits 已就绪的请求处理数，与 processingSlots 一致。
  * @apiSuccess {Number} capacity.backends.available 该推理服务当前可接收的任务数。
  * @apiSuccess {Number} capacity.backends.executableConcurrency 该推理服务当前可执行的并发任务数。
  * @apiSuccess {Object/Null} [files] 文件能力诊断信息；文件能力不可用时为 null，未提供时可省略。
@@ -202,7 +202,7 @@
  * @apiSuccess {String} skills.version 版本标识。
  * @apiSuccess {String} skills.digest 内容的 SHA-256 摘要。
  * @apiSuccess {String[]} skills.dependencies 依赖的技能发布摘要列表。
- * @apiSuccess {Boolean} [skills.ready] 业务资源的数据源与分析配置是否通过当前准入检查；不是容量预留。
+ * @apiSuccess {Boolean} [skills.ready] 技能当前是否可用。调用时仍须处理繁忙或暂不可用的错误。
  * @apiSuccess {String} [skills.reason] 不可用原因；通过检查时为空字符串。
  * @apiSuccess {Object[]} skills.compatibleRuntimes 兼容的执行器名称与版本列表。
  * @apiSuccess {String} skills.compatibleRuntimes.id 模型或执行器的名称标识。
@@ -388,7 +388,7 @@
  * @apiSuccess {Object} result.result 任务结果对象。回答文本和生成文件使用下列字段；不同执行器可能返回其他业务字段。
  * @apiSuccess {String} [result.result.kind] 结果类别；文本回答为 final。
  * @apiSuccess {String} [result.result.text] kind=final 时的最终回答。
- * @apiSuccess {Object} [result.result.retrieval] 启用通用业务资源检索流程时的可信元数据结果，text 为同一 JSON 镜像。
+ * @apiSuccess {Object} [result.result.retrieval] 业务资源检索返回的结构化结果，text 包含相同内容的 JSON 文本。
  * @apiSuccess {Number} result.result.retrieval.schemaVersion 结果版本，当前为 1。
  * @apiSuccess {String} result.result.retrieval.format resource-retrieval-v1。
  * @apiSuccess {Object[]} result.result.retrieval.results 各业务技能的检索结果：skill、release、task、resources、coverage。
@@ -765,7 +765,7 @@
  * @apiGroup Harness
  * @apiVersion 1.0.0
  * @apiDescription 为任务附件创建上传会话。先声明文件名、媒体类型、字节数和 SHA-256，再上传内容并确认就绪。
- *                 <p>支持 text/plain、text/csv、application/json、application/pdf、application/octet-stream、image/jpeg、image/png、application/zip、application/vnd.openxmlformats-officedocument.spreadsheetml.sheet、application/vnd.openxmlformats-officedocument.wordprocessingml.document、audio/wav 和 audio/mpeg。默认上限为 500 MiB（524288000 字节），部署配置和具体工具可采用更低限额。文本使用 UTF-8。结构化 JSON 限 256 KiB，顶层必须为对象且不能含重复键。文件完成上传时核对摘要及声明类型，具体工具再检查文件结构和可执行参数。</p>
+ *                 <p>支持 text/plain、text/csv、application/json、application/pdf、application/octet-stream、image/jpeg、image/png、application/zip、application/vnd.openxmlformats-officedocument.spreadsheetml.sheet、application/vnd.openxmlformats-officedocument.wordprocessingml.document、audio/wav 和 audio/mpeg。文件默认上限为 500 MiB（524288000 字节），所选能力可能采用更低限额，接入前向服务提供方确认。文本使用 UTF-8。结构化 JSON 限 256 KiB，顶层须为对象且不能含重复键。上传内容的大小、摘要和类型须与声明一致。</p>
  *                 <p>HTTP <code>201</code> 返回 <code>inputId</code>，此时状态为 <code>uploading</code>，还不能用于任务。依次调用“上传输入文件内容”和“确认输入文件就绪”，再将该 ID 填入任务的 <code>input.attachmentIds</code>。SHA-256 和大小均按实际上传的文件字节计算，注意换行和编码造成的差异。</p>
  *
  * @apiExample {url} 示例 URL
@@ -916,7 +916,7 @@
  * @apiSuccess {Number} artifacts.expiresAt 到期时间。
  * @apiSuccess {String} artifacts.state 产物状态。
  * @apiSuccess {Boolean} artifacts.downloadable 是否可下载。
- * @apiSuccess {Object} [artifacts.origin] 服务器从 Provider 调用账本推导的来源；结构同产物元数据。
+ * @apiSuccess {Object} [artifacts.origin] 产物来源信息，结构同单个产物的元数据。
  * @apiSuccessExample {json} 暂无产物（HTTP 200）
  *     {"artifacts":[]}
  *
@@ -963,9 +963,9 @@
  * @apiSuccess {Number} expiresAt 到期时间。
  * @apiSuccess {String} state uploading、ready、expired、delete_pending 或 deleted。
  * @apiSuccess {Boolean} downloadable 为 true 时可下载。
- * @apiSuccess {Object} [origin] 仅 Provider 产物具有，模型写同名文件不会生成此字段。
+ * @apiSuccess {Object} [origin] 产物来源信息，部分产物返回。
  * @apiSuccess {String} origin.kind provider。
- * @apiSuccess {String} origin.operation 实际 Provider operation，例如 common.capability.invoke.v1。
+ * @apiSuccess {String} origin.operation 生成该产物的操作标识，例如 common.capability.invoke.v1。
  * @apiSuccess {String} origin.jobId 已关联的工具作业 ID。
  * @apiSuccess {Boolean} origin.confirmed 调用已确认成功；展示媒体来源时必须为 true，且 run 已 succeeded。
  *
@@ -1093,12 +1093,12 @@
  * @apiSuccess {String} config.tenantPolicy.id 任务所用配置的名称。
  * @apiSuccess {String} config.tenantPolicy.version 任务所用配置的版本。
  * @apiSuccess {String} config.tenantPolicy.digest 配置内容的 SHA-256 摘要。
- * @apiSuccess {Object[]} events 状态事件及投影。
+ * @apiSuccess {Object[]} events 状态事件及对应的任务状态。
  * @apiSuccess {Number} events.event_seq 事件序号，按此值递增。
  * @apiSuccess {Number} events.run_version 事件对应的任务版本号。
  * @apiSuccess {String} events.event_type 原始事件类型。
  * @apiSuccess {Number} events.occurred_at 事件发生时间，Unix 毫秒时间戳。
- * @apiSuccess {Object} [events.projection] 事件提交时的任务状态投影；旧记录缺少投影时可省略。
+ * @apiSuccess {Object} [events.projection] 事件对应的任务状态快照，未提供时省略。
  * @apiSuccess {String} events.projection.runId 任务 ID。
  * @apiSuccess {Number} events.projection.version 版本标识。
  * @apiSuccess {Number} events.projection.eventSeq 最新事件序号。
@@ -1260,7 +1260,7 @@
  * @apiName HarnessAppendMessage
  * @apiGroup Harness
  * @apiVersion 1.0.0
- * @apiDescription interaction.enabled 开启时可在 queued、running 或等待期间补充。202 只表示持久化受理，message.applied 才表示已绑定后续上下文。模型正在执行时在下一执行边界生效，已经准入的动作可能继续完成。普通 instruction 使旧问题或审批失效，不构成批准。终态返回 RUN_TERMINAL，可使用 conversationId 或 parentRunId 创建后续任务。重试必须保持原键和正文。
+ * @apiDescription 为正在进行的任务补充要求，或回答任务提出的问题。创建任务时须开启 interaction.enabled，可在 queued、running、waiting_input 或 waiting_approval 状态提交。HTTP 202 表示已接收，通过 message.applied 事件或消息状态 applied 确认任务已采纳。补充要求会用于后续处理，已开始的操作可能继续完成。提交 instruction 后，当前等待回答的问题或审批会失效，需要批准操作时调用审批接口。任务结束后返回 RUN_TERMINAL，可使用 conversationId 或 parentRunId 创建后续任务。同一次提交重试时保持 Idempotency-Key 和请求体一致。
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/harness/v1/runs/{runId}/messages
@@ -1310,7 +1310,7 @@
  * @apiSuccess (202) {Number} inputRevision 输入版本。
  * @apiSuccess (202) {String} status accepted；不代表动作执行完成。
  * @apiSuccess (202) {String} kind instruction 或 answer。
- * @apiSuccess (202) {Object} input 用于模型的输入，结构化回答会附题干和可信选项标签。
+ * @apiSuccess (202) {Object} input 已接收的输入，结构化回答包含对应的题目和选项文字。
  * @apiSuccess (202) {Number} receivedAt 受理时间，Unix 毫秒。
  * @apiError (409) RUN_TERMINAL 任务已结束或正在取消。
  * @apiError (409) WAIT_STATE_CONFLICT 问题已失效或已被回答。
@@ -1340,7 +1340,7 @@
  * @apiName HarnessRunMessages
  * @apiGroup Harness
  * @apiVersion 1.0.0
- * @apiDescription 初始输入在 run.created；本接口列出后续补充和恢复回答。默认上限 128 条消息、32 条待采纳消息，可由部署配置调整。页内聚合大小约 512 KiB，至少返回一条；limit 是条数上限，少于 limit 不代表已读完，需按 nextCursor 继续直到追上 inputRevision。终态中未纳入处理的消息标记 unprocessed_terminal。结合 read-run 的 interaction 和 events 按 eventSeq 续读可恢复页面；认证到期后重新登录续读，不取消任务。
+ * @apiDescription 查询创建任务后提交的补充要求和回答，初始输入见 run.created 事件。默认每个任务最多接收 128 条消息，同时待采纳的消息最多 32 条，实际限额以服务提供方公布的值为准。分页时保存 nextCursor 并作为下次的 after，直到读到当前 inputRevision 对应的消息。每页可能因响应大小限制少于 limit 条。任务结束时尚未采纳的消息标记为 unprocessed_terminal。恢复页面时，结合任务查询返回的 interaction 展示待办事项，并按 eventSeq 继续读取事件。令牌到期后，取得有效令牌继续查询即可。
  *
  * @apiExample {url} 示例 URL
  *     http://211.157.179.37:7010/harness/v1/runs/{runId}/messages?after=0&limit=20
@@ -1352,9 +1352,9 @@
  * @apiSuccess {Object[]} messages 消息列表；含 messageId、messageSeq、inputRevision、kind、input、request、receivedAt 和 status。
  * @apiSuccess {Number} nextCursor 本页最后消息序号，无数据时保持 after。
  * @apiSuccess {Number} inputRevision 当前输入版本。
- * @apiSuccess {Number} appliedInputRevision 已绑定后续模型上下文或可信宿主规划的水位。
+ * @apiSuccess {Number} appliedInputRevision 任务已采纳的输入版本。
  * @apiSuccess {String} messages.status accepted、applied 或 unprocessed_terminal。
- * @apiSuccess {Object} messages.request 原请求，保留 waitId、题目/选项 ID 与自由回答；旧 resume 保存等价输入。
+ * @apiSuccess {Object} messages.request 提交的补充要求或回答，包含关联问题时使用的 waitId、题目 ID、选项 ID 及自由回答。
  *
  * @apiSuccess {String} messages.messageId 服务分配的消息 ID。
  * @apiSuccess {Number} messages.messageSeq 递增的消息游标，用于分页。
