@@ -13,7 +13,6 @@ import cell.util.Utils;
 import cell.util.log.Logger;
 import cube.aigc.*;
 import cube.aigc.app.ConfigInfo;
-import cube.aigc.spi.PluginCallException;
 import cube.aigc.complex.widget.Event;
 import cube.aigc.psychology.Attribute;
 import cube.aigc.psychology.PaintingReport;
@@ -25,6 +24,7 @@ import cube.aigc.psychology.composition.AnswerSheet;
 import cube.aigc.psychology.composition.Scale;
 import cube.aigc.psychology.composition.ScaleResult;
 import cube.aigc.psychology.consultation.ConsultationTheme;
+import cube.aigc.spi.PluginCallException;
 import cube.auth.AuthToken;
 import cube.common.JSONable;
 import cube.common.Packet;
@@ -2514,7 +2514,9 @@ public class Manager implements Tickable, PerformerListener {
         }
     }
 
-    /** 提交文生图请求，先登记 Future 与关联索引，再发送请求。 */
+    /**
+     * 提交文生图请求，先登记 Future 与关联索引，再发送请求。
+     */
     public TextToImageFuture submitTextToImage(AuthToken caller, String channelCode, TextToImageInput input) {
         if (caller == null || caller.getContactId() <= 0 || caller.getDomain() == null) {
             return null;
@@ -2526,7 +2528,9 @@ public class Manager implements Tickable, PerformerListener {
         return this.submitFuture(packet, caller.getCode(), this.textToImageFutureMap, sn, future, false);
     }
 
-    /** 查询本地 Future，过期时同步清理待应答索引。 */
+    /**
+     * 查询本地 Future，过期时同步清理待应答索引。
+     */
     public synchronized TextToImageFuture getTextToImageFuture(long sn) {
         TextToImageFuture future = this.textToImageFutureMap.get(sn);
         if (future != null && System.currentTimeMillis() - future.timestamp >= FUTURE_CACHE_TTL) {
@@ -4842,7 +4846,9 @@ public class Manager implements Tickable, PerformerListener {
             return this.toJSON(this.token);
         }
 
-        /** 结果内容保持固化，文件访问地址使用当前查询者的有效令牌。 */
+        /**
+         * 结果内容保持固化，文件访问地址使用当前查询者的有效令牌。
+         */
         public synchronized JSONObject toJSON(String accessToken) {
             JSONObject json = new JSONObject();
             json.put("sn", this.sn);
