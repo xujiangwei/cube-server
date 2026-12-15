@@ -16,7 +16,7 @@
 
 | 能力 | 文档入口 |
 | --- | --- |
-| REST 接入与认证 | [API 文档](docs/rest-api/README.md) |
+| REST 接入与认证 | [API 文档](docs/rest-api/README.md)、[HTTPS 部署与证书管理](docs/dispatcher-https.md) |
 | 智能体任务、模型与工具执行 | [Harness 服务](service-harness/README.md) |
 | 通用文件处理与识别 | [PDF、图片、表格、报告、OCR 与转写](service-harness/FILE-PROCESSING.md) |
 | 业务数据查询、加工与单图分析 | [业务数据能力](service-harness/BUSINESS-DATA.md) |
@@ -208,7 +208,7 @@ dispatcher 在与 service 建立连接后，通过 AIGC Cellet 的 `getCapabilit
 
 ### 4.5 对外接口
 
-**① REST / HTTP（默认 7010 / 7017）**
+**① REST（HTTP 7010 / HTTPS 7017）**
 
 AIGC 相关端点共 **93** 条，由两条来源装配，全部经 `Manager#setupHandler()` 注册到 Jetty 上下文：
 

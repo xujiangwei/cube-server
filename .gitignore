@@ -10,6 +10,7 @@ service/logs
 *.out
 *.log
 dispatcher/bin
+deploy/tool/
 out
 post.sh
 prep.sh

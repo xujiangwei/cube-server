@@ -264,10 +264,25 @@
 			 target="build-release" />
 	</target>
 
+	<!-- REST 证书工具随部署包交付。每个环境的密钥库由部署端独立生成。 -->
+	<target name="dispatcher-cert-tool">
+		<property name="cert.tool.dir" location="${project-dispatcher.dir}/tool" />
+		<property name="cert.tool.classes" location="${project-dispatcher.dir}/build/cert-tool" />
+		<mkdir dir="${cert.tool.classes}" />
+		<javac srcdir="${cert.tool.dir}" destdir="${cert.tool.classes}" includes="CertificateTool.java"
+		       source="1.8" target="1.8" fork="true" encoding="UTF-8" includeantruntime="false" />
+		<jar destfile="${cert.tool.dir}/cube-cert.jar" basedir="${cert.tool.classes}">
+			<manifest><attribute name="Main-Class" value="CertificateTool" /></manifest>
+		</jar>
+		<copy todir="${deploy.dir}/tool">
+			<fileset dir="${cert.tool.dir}" includes="cube-cert.jar,README.md" />
+		</copy>
+	</target>
+
 	<!-- =================================================================== -->
 	<!-- Deploy all projects                                                 -->
 	<!-- =================================================================== -->
-	<target name="deploy" depends="clean-deploy">
+	<target name="deploy" depends="clean-deploy,dispatcher-cert-tool">
 		<!-- Harness 的 jar 随 libs 一起发放（与 common、service 同目录），
 		     但【不】进 cellets 段 —— 只交付，不自动登记为 cellet。
 		     harness-skill 不随本包发放，它由 service-harness-skill 的 stage 目标单独落盘。
