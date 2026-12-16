@@ -46,10 +46,10 @@
 
 			<!-- SSL 配置 -->
 			<ssl>
-				<keystore>server.jks</keystore>
+				<keystore>tool/server.jks</keystore>
 				<password>
-					<store-password>shixincube.com</store-password>
-					<manager-password>shixincube.com</manager-password>
+					<store-password>ambrose-cube</store-password>
+					<manager-password>ambrose-cube</manager-password>
 				</password>
 			</ssl>
 		</talk>
