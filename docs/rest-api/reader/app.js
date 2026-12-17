@@ -55,7 +55,27 @@
   }
   function home() {
     breadcrumbs();
-    main.innerHTML = `<section class="hero"><p class="eyebrow">BAIZE · DEVELOPER REFERENCE</p><h1>从一个接口开始。</h1><p>查找接口、查看请求与响应，快速完成服务接入。</p><div class="hero-links"><button class="primary-link" type="button" data-focus-search>搜索全部接口 <kbd>Ctrl K</kbd></button></div><div class="doc-stats"><span><strong>${catalog.entries.length}</strong> 个接口</span><span><strong>${catalog.groups.length}</strong> 个分组</span><span>v${escape(catalog.project.version)}</span></div></section><section class="home-section"><div class="section-heading"><h2>接入步骤</h2><span>选择接口前，先确认这些约定</span></div><div class="steps"><div><h3>确认服务地址</h3><p>使用服务提供方分配的业务基地址，并替换示例中的地址。</p></div><div><h3>准备认证与文件</h3><p>按接口说明获取令牌，文件上传完成后使用返回的文件码。</p></div><div><h3>处理请求与响应</h3><p>参考完整示例，核对响应结构、错误状态和异步处理方式。</p></div></div></section><section class="home-section"><div class="section-heading"><h2>接口目录</h2><span>按业务场景浏览</span></div><div class="group-grid">${catalog.groups.map(group=>`<a class="group-card" href="#api-${escape(group.id)}"><span class="group-code">${escape(group.id.replaceAll('_',' '))}</span><h3>${escape(group.title)}</h3><p>${group.count} 个接口 <span>查看分组 →</span></p></a>`).join('')}</div></section>`;
+    main.innerHTML = `
+      <section class="hero"><p class="eyebrow">BAIZE · DEVELOPER REFERENCE</p><h1>从一个接口开始。</h1><p>查找接口、查看请求与响应，快速完成服务接入。</p><div class="hero-links"><button class="primary-link" type="button" data-focus-search>搜索全部接口 <kbd>Ctrl K</kbd></button></div><div class="doc-stats"><span><strong>${catalog.entries.length}</strong> 个接口</span><span><strong>${catalog.groups.length}</strong> 个分组</span><span>v${escape(catalog.project.version)}</span></div></section>
+      <section class="home-section"><div class="section-heading"><h2>接入步骤</h2><span>选择接口前，先确认这些约定</span></div><div class="steps"><div><h3>确认服务地址</h3><p>使用服务提供方分配的业务基地址，并替换示例中的地址。</p></div><div><h3>准备认证与文件</h3><p>按接口说明获取令牌，文件上传完成后使用返回的文件码。</p></div><div><h3>处理请求与响应</h3><p>参考完整示例，核对响应结构、错误状态和异步处理方式。</p></div></div></section>
+      <section class="home-section" aria-labelledby="https-title">
+        <div class="section-heading"><h2 id="https-title">HTTPS 调用</h2></div>
+        <p>公网和内网优先使用 <code>7017</code>。将示例中的基地址换成服务提供方分配的 HTTPS 地址，路径、参数和认证方式按各接口说明填写。</p>
+        <p>服务端证书已受客户端信任时，直接使用系统信任库。企业 CA 或自签场景下，用 <code>--cacert</code> 指定服务提供方提供的根 CA 证书或已核验指纹的自签证书。访问地址应匹配证书中的域名或 IP。</p>
+        <p>兼容接口启用后，无令牌的 <code>GET /v1/models</code> 请求应返回 HTTP <code>401</code>，响应的 <code>error.code</code> 为 <code>authentication_error</code>。</p>
+        <div class="example code-block">
+          <div class="code-toolbar"><span>curl</span><button type="button" data-copy="code">复制代码</button></div>
+          <pre tabindex="0"><code>curl -i https://api.example.com:7017/v1/models
+curl -i --cacert ./root.pem https://cube.intra.example.com:7017/v1/models</code></pre>
+        </div>
+        <p>将有效的 Cube Token 设置为环境变量 <code>CUBE_TOKEN</code> 后查询模型列表。使用私有 CA 或自签证书时，带令牌的命令也需要指定 <code>--cacert</code>。</p>
+        <div class="example code-block">
+          <div class="code-toolbar"><span>curl</span><button type="button" data-copy="code">复制代码</button></div>
+          <pre tabindex="0"><code>curl -i -H "Authorization: Bearer $CUBE_TOKEN" https://api.example.com:7017/v1/models</code></pre>
+        </div>
+        <p>成功时返回 HTTP <code>200</code> 和 <code>data</code> 数组。文件或媒体响应含有 <code>fileSecureURL</code> 时，优先使用该地址下载。 <a href="#api-Compatibility-CompatibilityModels">兼容模型列表</a></p>
+      </section>
+      <section class="home-section"><div class="section-heading"><h2>接口目录</h2><span>按业务场景浏览</span></div><div class="group-grid">${catalog.groups.map(group=>`<a class="group-card" href="#api-${escape(group.id)}"><span class="group-code">${escape(group.id.replaceAll('_',' '))}</span><h3>${escape(group.title)}</h3><p>${group.count} 个接口 <span>查看分组 →</span></p></a>`).join('')}</div></section>`;
     $('#toc').innerHTML = '<p>接口分组</p>'+catalog.groups.map(group=>`<a href="#api-${escape(group.id)}">${escape(group.title)}</a>`).join('')+'<a href="print.html" target="_blank" rel="noopener">完整打印 ↗</a>';
   }
   function groupPage(group) {

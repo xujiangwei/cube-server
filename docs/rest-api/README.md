@@ -2,7 +2,28 @@
 
 本文档说明 Cube REST API 的用途、请求参数、返回数据和错误处理。业务接口示例的基地址为 `http://211.157.179.37:7010`，调用时替换为服务提供方分配的实际地址。
 
-使用 HTTPS 时，将示例基地址替换为服务提供方分配的 HTTPS 地址，例如 `https://api.example.com` 或 `https://cube.intra.example.com:7017`。接口路径和认证方式相同。证书签发、客户端信任与文件下载地址配置见 [HTTPS 部署与证书管理](../dispatcher-https.md)。
+## HTTPS 调用
+
+公网和内网优先使用 `7017`。调用时将示例中的基地址换成服务提供方分配的 HTTPS 地址，例如公网的 `https://api.example.com:7017` 或内网的 `https://cube.intra.example.com:7017`。路径、查询参数、请求体和认证方式按各接口说明填写。
+
+服务启用兼容接口后，可用 `GET /v1/models` 检查 HTTPS 和认证。服务端证书已受客户端信任时，直接使用系统信任库。企业 CA 或自签场景下，用 `--cacert` 指定服务提供方提供的根 CA 证书或已核验指纹的自签服务器证书。URL 中的域名或 IP 应匹配证书的主题备用名称（SAN）。
+
+```sh
+curl -i https://api.example.com:7017/v1/models
+curl -i --cacert ./root.pem https://cube.intra.example.com:7017/v1/models
+```
+
+以上无令牌请求应返回 HTTP `401`，响应的 `error.code` 为 `authentication_error`。TLS 证书校验失败时，先核对证书信任及访问地址。
+
+将有效的 Cube Token 设置为环境变量 `CUBE_TOKEN`，再查询模型列表。使用私有 CA 或自签证书时，带令牌的命令也需要指定相应的 `--cacert`。
+
+```sh
+curl -i -H "Authorization: Bearer $CUBE_TOKEN" https://api.example.com:7017/v1/models
+```
+
+成功时返回 HTTP `200`，模型列表位于 `data` 数组。文件或媒体响应含有 `fileSecureURL` 时，优先使用该地址下载。
+
+[兼容模型列表](output/index.html#api-Compatibility-CompatibilityModels) · [HTTPS 部署与证书管理](../dispatcher-https.md)
 
 ## 认证与响应格式
 
@@ -263,7 +284,7 @@ OmniForest 支持树冠检测和实例分割。选择下表中的 URL，等待�
 
 ## Harness 任务服务
 
-Harness 支持异步任务、补充输入、审批及文件交付。全部业务接口使用 `http://211.157.179.37:7010/harness/v1` 和 Cube 用户令牌，参数与示例见 [Harness 接口文档](output/index.html#api-Harness)。
+Harness 支持异步任务、补充输入、审批及文件交付。业务接口位于服务提供方分配的业务基地址下的 `/harness/v1`，调用时使用 Cube 用户令牌。 [Harness 接口文档](output/index.html#api-Harness)
 
 按以下步骤接入。
 

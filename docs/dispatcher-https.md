@@ -1,6 +1,6 @@
 # Dispatcher REST 的 HTTPS 部署与证书管理
 
-建议由 dispatcher 的 Jetty 在 `7017` 提供 HTTPS，公网入口用四层负载均衡或端口映射把 `443` 转到 `7017`，客户内网可直接访问 `7017`。这样两种部署都能使用同一套 REST 路由和 JDK 8 密钥库配置。客户端校验服务端证书，业务鉴权继续使用各接口规定的 Token。
+由 dispatcher 的 Jetty 在 `7017` 提供 HTTPS，公网和内网入口均优先使用 `7017`。公网如经过四层负载均衡或端口映射，优先将入口的 `7017` 转发到 dispatcher 的 `7017`。客户端校验服务端证书，业务鉴权使用各接口规定的 Token。
 
 ## 选择访问地址和签发机构
 
@@ -8,13 +8,13 @@
 
 | 部署环境 | 客户端地址 | 证书签发与信任 |
 | --- | --- | --- |
-| 公网服务 | `https://api.example.com` | 申请公有 CA 证书，SAN 为 `DNS:api.example.com`。建议通过 ACME 自动申请和续期，使用 DNS-01 验证域名控制权。 |
-| 公网只能用固定 IP | `https://203.0.113.20` | 选择支持公网 IP 证书的公有 CA，按其要求验证 IP 控制权，SAN 为 `IP:203.0.113.20`。短期证书需配套自动续期和发布。 |
+| 公网服务 | `https://api.example.com:7017` | 申请公有 CA 证书，SAN 为 `DNS:api.example.com`。建议通过 ACME 自动申请和续期，使用 DNS-01 验证域名控制权。 |
+| 公网只能用固定 IP | `https://203.0.113.20:7017` | 选择支持公网 IP 证书的公有 CA，按其要求验证 IP 控制权，SAN 为 `IP:203.0.113.20`。短期证书需配套自动续期和发布。 |
 | 客户内网，有内部 DNS | `https://cube.intra.example.com:7017` | 优先由客户企业 CA 签发，SAN 为 `DNS:cube.intra.example.com`。客户端信任企业根 CA 后，服务器换 IP 只需更新 DNS。 |
 | 客户内网，只能用固定 IP | `https://10.20.30.40:7017` | 企业或客户专属私有 CA 签发，SAN 包含 `IP:10.20.30.40`。IP 变更时重新签发。若同时使用域名，把 DNS 和 IP 都写入 SAN。 |
-| 仅内网访问，客户持有可公开验证的域名 | `https://api.example.com` | 也可通过公网 DNS-01 申请公有 CA 证书，内部 DNS 将域名解析到内网入口。签发机需要能完成公网验证和续期，REST 端口可以只对内网开放。 |
+| 仅内网访问，客户持有可公开验证的域名 | `https://api.example.com:7017` | 也可通过公网 DNS-01 申请公有 CA 证书，内部 DNS 将域名解析到内网入口。签发机需要能完成公网验证和续期，REST 端口可以只对内网开放。 |
 
-**同一套服务同时面向公网和内网**时，优先统一域名和访问端口，例如两边都用 `https://api.example.com`。内外 DNS 分别指向各自的入口，两边都将 `443` 转到 `7017`。此时一张包含该域名的公有 CA 证书即可覆盖两边。每个 dispatcher 只有一组 `external.https.host/port`，两边都要能访问它生成的下载地址。若必须使用两组互不可达的地址，可分别部署 dispatcher 并配置各自的对外地址。
+**同一套服务同时面向公网和内网**时，优先统一域名和访问端口，例如两边都用 `https://api.example.com:7017`。内外 DNS 分别指向各自的入口，一张包含该域名的公有 CA 证书即可覆盖两边。每个 dispatcher 只有一组 `external.https.host/port`，两边都要能访问它生成的下载地址。若必须使用两组互不可达的地址，可分别部署 dispatcher 并配置各自的对外地址。
 
 **客户已有七层网关**时，可由网关托管公网证书和自动续期，再通过 HTTPS 回源到 dispatcher 的 `7017`。回源证书可由内部 CA 签发，网关配置受信根、回源主机名和匹配的 SNI。文件分享页按照 `request.isSecure()` 选择链接，当前 Jetty 对 HTTP 回源只传 `X-Forwarded-Proto` 仍会按 HTTP 处理。网关还应支持 SSE 流式返回和实际文件上传大小。
 
@@ -65,7 +65,7 @@ keytool -list -v -alias cube-rest -storetype JKS -keystore rest.jks
 
 ## 配置和切换
 
-将 `rest.jks` 和含密码的配置文件限制为部署管理员和 dispatcher 运行账号可读。修改运行目录下的 `config/dispatcher.properties`，源工程对应 `dispatcher/config/dispatcher.properties`，部署目录对应 `deploy/config/dispatcher.properties`。下例为公网 `443` 转发到 `7017`，尖括号内容由部署时写入实际密码。当前配置使用 Java Properties 直接读取，需在部署阶段完成密钥注入。
+将 `rest.jks` 和含密码的配置文件限制为部署管理员和 dispatcher 运行账号可读。修改运行目录下的 `config/dispatcher.properties`，源工程对应 `dispatcher/config/dispatcher.properties`，部署目录对应 `deploy/config/dispatcher.properties`。下例使用 `7017` 作为监听端口和对外端口。当前配置使用 Java Properties 直接读取，部署时将尖括号中的占位符替换为实际密码。
 
 ```properties
 http.port=7010
@@ -74,11 +74,11 @@ keystore=/etc/cube/tls/rest.jks
 storePassword=<JKS 库密码>
 managerPassword=<cube-rest 私钥密码>
 external.https.host=api.example.com
-external.https.port=443
+external.https.port=7017
 ```
 
-- 内网直连时，把 `external.https.host` 设为客户访问的域名或 IP，`external.https.port` 设为 `7017`。Windows 路径可写成 `C:/Cube/tls/rest.jks`。WSS 的 `7077` 和密钥库由 `cell.xml` 或部署时的 `config/dispatcher.xml` 独立配置。
-- 同步核对 service 中生效的业务域 HTTPS 地址。使用 `config/auth.properties` 初始化且 `domain.1.enabled=true` 时，对应 `domain.1.https=api.example.com:443`。核对文件与媒体返回的 `fileSecureURL`，客户端优先使用该字段。Console 地址单独配置。
+- 将 `external.https.host` 和 `external.https.port` 设为客户端实际访问的域名或 IP 及端口。已有网关通过 `443` 提供 HTTPS 时，设为 `external.https.port=443`，dispatcher 监听端口仍用 `7017`。Windows 上的密钥库路径可写成 `C:/Cube/tls/rest.jks`。WSS 的 `7077` 和密钥库由 `cell.xml` 或部署时的 `config/dispatcher.xml` 独立配置。
+- 同步核对 service 中生效的业务域 HTTPS 地址。使用 `config/auth.properties` 初始化且 `domain.1.enabled=true` 时，默认端口示例为 `domain.1.https=api.example.com:7017`。验证文件与媒体响应中的 `fileSecureURL` 能通过同一入口下载。Console 地址单独配置。
 - 重启 dispatcher 后验证 HTTPS 握手。当前实现遇到密钥库路径不存在时可能只启动 HTTP，启动日志中的端口号不足以证明 HTTPS 可用。
 - 将客户端基地址直接切到 HTTPS，再通过防火墙、安全组或容器端口发布策略收回 `7010` 的外部访问。部分接口的 Token 位于路径中，重定向前首个 HTTP 请求已经发出。当前实现总会创建 HTTP 连接器，`http.port=0` 会分配随机端口，`http.host` 也未用于绑定。
 
@@ -87,7 +87,7 @@ external.https.port=443
 启用兼容接口时，可以从客户端所在网络发起无令牌请求。公网使用系统信任库，内网示例显式指定客户根证书。
 
 ```sh
-curl -i https://api.example.com/v1/models
+curl -i https://api.example.com:7017/v1/models
 curl -i --cacert root.pem https://cube.intra.example.com:7017/v1/models
 ```
 

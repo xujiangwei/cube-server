@@ -213,12 +213,23 @@ try {
   await page.locator('#search-results a').click();await ready(stream);
   assert.equal(await page.locator('[data-toggle-nav]').getAttribute('aria-expanded'),'false');
   await page.screenshot({path:path.join(artifacts,'mobile.png'),fullPage:true});
+  await page.goto(address+'/doc/api/index.html');
+  const httpsGuide = page.getByRole('region',{name:'HTTPS 调用'});
+  const httpsExamples = await httpsGuide.locator('pre code').allTextContents();
+  assert.match(httpsExamples[0],/https:\/\/api\.example\.com:7017\/v1\/models/);
+  assert.match(httpsExamples[0],/--cacert \.\/root\.pem https:\/\/cube\.intra\.example\.com:7017\/v1\/models/);
+  assert.match(httpsExamples[1],/Authorization: Bearer \$CUBE_TOKEN/);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await httpsGuide.getByRole('button',{name:'复制代码'}).last().click();
+  assert.equal(await page.evaluate(()=>window.__testCopiedText),httpsExamples[1]);
+  await httpsGuide.getByRole('link',{name:'兼容模型列表'}).click();
+  await ready('api-Compatibility-CompatibilityModels');
   // Content chunks also work when users open the built index directly from disk.
   await page.goto(pathToFileURL(path.join(output,'index.html')).href+'#'+endpoint);await ready();
   assert.equal(await page.locator('#main article').count(),1);
   assert.deepEqual(errors,[]);
   fs.writeFileSync(path.join(artifacts,'metrics.json'),JSON.stringify(metrics,null,2));
-  console.log('Browser checks passed: navigation, search/IME/keyboard, example URL order, lazy examples, history/reload, print, mobile, file://.');
+  console.log('Browser checks passed: navigation, search/IME/keyboard, example URL order, lazy examples, history/reload, print, mobile, HTTPS guide, file://.');
   console.log(JSON.stringify(metrics,null,2));
   console.log('Screenshots: '+artifacts);
 } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
