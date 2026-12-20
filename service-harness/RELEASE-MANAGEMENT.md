@@ -4,11 +4,11 @@
 
 ## 工具与部署前提
 
-管理工具源码为 [release_ops.py](../../tutorials/examples/release_ops.py)，配套 agent_client.py，使用 Python 3.11 标准库。配置模板为 [源环境](../../tutorials/examples/config/promotion-source.example.json)和[目标环境](../../tutorials/examples/config/promotion-target.example.json)。完整命令见[晋级与回退教程](../../tutorials/src/content/docs/guide/11-promotion-and-rollback.md)。
+管理工具由 [build_release_tools.py](scripts/build_release_tools.py) 打包生成，产物为 `release_ops.py`、配套 `agent_client.py`、[随包说明](scripts/release-tools-readme.md)和示例配置，使用 Python 3.11 标准库。
 
-工具可直接从教程 examples/ 运行；独立工具包的用法见[随包说明](scripts/release-tools-readme.md)。从 cube-server/ 运行 `python -X utf8 -B service-harness/scripts/build_release_tools.py --output C:/releases/harness-release-tools`，将管理脚本、说明和示例配置打包到新目录及 ZIP，并生成文件摘要清单；目标目录和 ZIP 须不存在。打包不依赖本机构建快照，不构建服务或调用远端；包内不含 JAR、业务 ZIP、私钥、token 与现场配置。
+从 cube-server/ 运行 `python -X utf8 -B service-harness/scripts/build_release_tools.py --output C:/releases/harness-release-tools`，将管理脚本、说明和示例配置打包到新目录及 ZIP，并生成文件摘要清单；目标目录和 ZIP 须不存在。打包不依赖本机构建快照，不构建服务或调用远端；包内不含 JAR、业务 ZIP、私钥、token 与现场配置。源/目标环境配置模板随工具包生成，完整命令与配置字段见[随包说明](scripts/release-tools-readme.md)。
 
-已具备查询、加工、报告能力的环境可独立安装管理工具，无需重启 JVM。首次空环境先按 [部署指南](BUSINESS-DEPLOYMENT.md)与教程[业务包发布](../../tutorials/src/content/docs/guide/04-publish.md)准备服务和初始 policy。
+已具备查询、加工、报告能力的环境可独立安装管理工具，无需重启 JVM。首次空环境先按 [部署指南](BUSINESS-DEPLOYMENT.md)准备服务与初始 policy，技能发布与授权步骤见 [RUNTIME.md](RUNTIME.md)。
 
 目标环境预先批准签名 keyId 与管理身份，并准备全部锁定依赖、原 policy 的 release、Provider、runtime、模型/Runner、source/grant、origin/path 与私有 secret。相同 sourceRef 映射各环境实际业务地址；改包内容须作为新候选重新签名。
 

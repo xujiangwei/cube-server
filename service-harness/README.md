@@ -1,6 +1,6 @@
 # Harness 服务与部署
 
-`service-harness` 负责受理 AI 任务、固定执行配置、组装上下文、调度模型与工具、保存结果和恢复证据。正式入口为 `cube.service.harness.HarnessCellet` / `HarnessService`，Cellet 名称为 `Harness`；产物 `cube-service-harness-3.0.jar` 放入 `cellets/`，由 Cell Kernel 管理启停。
+`service-harness` 负责受理 AI 任务、固定执行配置、组装上下文、调度模型与工具、保存结果和恢复证据。正式入口为 `cube.service.harness.HarnessCellet` / `HarnessService`，Cellet 名称为 `Harness`，由 Cell Kernel 管理启停。产物 `cube-service-harness-3.0.jar` 的落盘位置取决于部署链路：常规 `deploy` 放入 `libs/`，由宿主 `deploy/config/service.xml` 中无 `jar` 属性的 `<cellet>` 加载；独立 Cell 与 `deploy-with-harness` 隔离发布放入 `cellets/`。两条链路见[环境与构建](#环境与构建)与[主配置与运行方式](#主配置与运行方式)。
 
 ## 文档入口
 
@@ -26,10 +26,10 @@
 | [STORE.md](STORE.md) | SQLite/MySQL 配置、自动建表、任务账本及恢复 |
 | [RESILIENCE.md](RESILIENCE.md) | 接单开关、drain、停机、升级及故障处理 |
 | [TRACE.md](TRACE.md) | 诊断导出、反馈、离线回放及有证据绑定的质量评测/基线比较 |
-| [巡检业务与评估入口](../../patrol/README.md) | 业务资源、可复现评估和样本来源；评分契约与适用边界集中于 TRACE.md |
+| 巡检业务与评估入口 | 业务资源、可复现评估和样本来源（在工作区 `patrol/` 配套工程中维护）；评分契约与适用边界集中于 TRACE.md |
 | [CONTRACT.md](CONTRACT.md) | 协议、注册租约、幂等和兼容规则 |
 
-业务 REST 的完整定义见 [API 文档](../docs/rest-api/src/Harness.md)。客户技能教程与示例位于工作区 [skill/](../../skill/README.md)。
+业务 REST 的完整定义见 [REST API 文档](../docs/rest-api/README.md)（生成页面 `output/index.html#api-Harness`，源文件 `src/Harness.js`）。客户技能教程与示例位于工作区 `skill/` 配套工程。
 
 互动、检索与通用文件工具的配套升级材料构建至 `cube-server/build/harness-file-utilities-delivery/` 及同名 ZIP；具体安装位置、开关、迁移与人工运行顺序见[部署指南](BUSINESS-DEPLOYMENT.md)。
 

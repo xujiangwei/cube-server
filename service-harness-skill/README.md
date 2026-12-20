@@ -1,10 +1,10 @@
 # Harness 通用技能工具包
 
-本工程使用 Ant 和 **JDK 8** 构建 `cube-service-harness-skill-3.0.jar`，由 Java `service-harness` 在同一 JVM 内加载。十二个 Provider 可独立注册；Python tool Runner 执行技能的薄入口，通过 SDK/Broker 调用 Java，返回结构化证据。
+本工程使用 Ant 和 **JDK 8** 构建 `cube-service-harness-skill-3.0.jar`，由 Java `service-harness` 在同一 JVM 内加载。十八个工具包由对应 Provider 独立注册；Python tool Runner 执行技能的薄入口，通过 SDK/Broker 调用 Java，返回结构化证据。
 
 业务能力统一见 [数据查询、加工与单图分析](../service-harness/BUSINESS-DATA.md)和[必需步骤检查与报告](../service-harness/WORKFLOW-REPORTS.md)。WorkflowGuard 根据固定业务资源检查真实完成证据与报告，成功报告位于 result.result.report，text 为同一 JSON 镜像。配套 JAR、Provider、guard、工具 release 与权限的安装顺序见 [部署指南](../service-harness/BUSINESS-DEPLOYMENT.md)。
 
-签名业务包的跨环境晋级、CAS 与回退见 [发布管理](../service-harness/RELEASE-MANAGEMENT.md)。业务系统接口、规则与上传资源维护在 [forest/](../../forest/README.md)，不包含在平台工具包中。
+签名业务包的跨环境晋级、CAS 与回退见 [发布管理](../service-harness/RELEASE-MANAGEMENT.md)。业务系统接口、规则与上传资源维护在工作区的 `forest/` 配套工程中，不包含在平台工具包中。
 
 持续互动需同步部署支持输入版本的核心与 WorkflowGuard，按[互动方案](../service-harness/INTERACTION.md)隔离旧输入的执行证据、校验和修复预算。公开样本评估与真实质量边界统一见[评测方案](../service-harness/TRACE.md)，本文只维护工具契约、安装和正式回归入口。
 
@@ -57,10 +57,10 @@ ant test
 
 ```text
 build/cube-service-harness-skill-3.0.jar
-build/packages/{search,web,knowledge,attachment,time,calculator,data,processing,capability,capabilities,retrieval,document}-v1.zip
+build/packages/{search,web,knowledge,attachment,time,calculator,data,capability,processing,capabilities,retrieval,document,pdf,image,table,report,ocr,transcription}-v1.zip
 ```
 
-`packages` 可重复执行，原子更新自己生成的 ZIP，同一来源得到相同 manifest 摘要。生产 Java ZIP 校验器在 `ant test` 中校验十二个实际 ZIP。
+`packages` 可重复执行，原子更新自己生成的 ZIP，同一来源得到相同 manifest 摘要。生产 Java ZIP 校验器在 `ant test` 中校验十八个实际 ZIP。
 
 本模块的 `build` 只生成 `build/cube-service-harness-skill-3.0.jar`；`build-debug` / `build-release` 还会将该 JAR 复制到服务器统一的 `../build/`。服务器顶层的 `build` / `build-debug` 均包含本模块，也可单独构建这条依赖链（自动依次构建 common、service-harness、service-harness-skill）：
 
@@ -72,13 +72,13 @@ ant -f ../build.xml build-harness-skill-release
 
 ## IntelliJ IDEA Community Edition
 
-用 IDEA CE 打开服务器工程目录 `C:/Users/hermi/workspace/cube/cube-server`，模块列表已登记 `service-harness-skill/service-harness-skill.iml`。已有窗口可重载工程；手动导入时，使用 File → New → Module from Existing Sources 选择该 `.iml`，并确保同一工程已加载 `common` 和 `service-harness` 模块。
+用 IDEA CE 打开本地的 `cube-server` 工程目录，模块列表已登记 `service-harness-skill/service-harness-skill.iml`。已有窗口可重载工程；手动导入时，使用 File → New → Module from Existing Sources 选择该 `.iml`，并确保同一工程已加载 `common` 和 `service-harness` 模块。
 
 Project SDK 选择实际 JDK 8；本模块继承 Project SDK，语言级别固定为 Java 8。`src/` 和 `test/` 分别为源码与测试目录，`build/` 排除索引。`harness-tools/` 配置为资源目录，IDE 输出路径映射到 `cube/service/harness/skill/schemas/`，供 provider 加载 schema。
 
 模块依赖现有 `common`、`service-harness`、`deploy/bin/cell.jar` 与 `deploy/libs/*.jar`。集成测试还引用 `service-harness/build/test-classes`；首次开发或修改核心测试夹具后，用 JDK 8 执行 `ant -f ../service-harness/build.xml test` 生成它。IDE 运行 `ProviderTest`、`CommonToolsTest` 的 main 时，将工作目录设为本模块目录，程序参数填 `build/packages`，并先执行 `ant packages`。
 
-发布 JAR、复制 schema 和生成十二个 ZIP 仍以本模块 Ant 目标为准；IDE 的普通编译用于开发和调试。
+发布 JAR、复制 schema 和生成十八个 ZIP 仍以本模块 Ant 目标为准；IDE 的普通编译用于开发和调试。
 
 ## 安装和授权
 
@@ -166,7 +166,7 @@ result.max.bytes=12288
 
 ## 验证
 
-`ant test` 覆盖十二个实际作者 ZIP、输入输出 schema 一致性、算术精度、时区和夏令时、知识 ACL、附件绑定、中文与转义输出预算。网络测试使用真实本地 HTTP/TLS 服务，覆盖 SearXNG 空结果/部分失败/403/429/超时/无效响应，以及公网 DNS 拒绝、TLS 主机名、chunked/gzip 和响应大小。Broker 测试使用真实 SQLite、grant、结果持久化、重复调用和 ACK 重送；`ant test-media` 验证签名业务包、分页快照、媒体绑定、来源防伪和物理完成回执，部署与实机验证边界见 [部署指南](../service-harness/BUSINESS-DEPLOYMENT.md)。
+`ant test` 覆盖十八个实际作者 ZIP、输入输出 schema 一致性、算术精度、时区和夏令时、知识 ACL、附件绑定、中文与转义输出预算。网络测试使用真实本地 HTTP/TLS 服务，覆盖 SearXNG 空结果/部分失败/403/429/超时/无效响应，以及公网 DNS 拒绝、TLS 主机名、chunked/gzip 和响应大小。Broker 测试使用真实 SQLite、grant、结果持久化、重复调用和 ACK 重送；`ant test-media` 验证签名业务包、分页快照、媒体绑定、来源防伪和物理完成回执，部署与实机验证边界见 [部署指南](../service-harness/BUSINESS-DEPLOYMENT.md)。
 
 专项检测 options 支持 `classes` 和字符串 profile（含 `thing`），保留未知字段拒绝；
 预检、持久预留及发送按节点注册的 profile、状态租约、切片支持与图像余量匹配。
@@ -175,7 +175,7 @@ result.max.bytes=12288
 多单元冒烟（先运行 `ant test`，使用 Python Harness 已安装依赖的 Python 3.11）：
 
 ```powershell
-python -B scripts/cell_smoke.py --java C:/jdk8/bin/java.exe --python-root C:/Users/hermi/workspace/apexnova-wisdom --runtime C:/private/common-tools-smoke --evidence C:/private/common-tools-evidence
+python -B scripts/cell_smoke.py --java <JDK8目录>/bin/java.exe --python-root <apexnova-wisdom工程目录> --runtime <私有runtime目录> --evidence <私有证据目录>
 ```
 
 runtime/evidence 必须是新目录。脚本启动隔离真实 dispatcher、一个 service-harness JVM、一个 scripted model worker 和两个独立 tool Runner，验证六项工具、中文附件、分担负载和单元停启。停止一个 Runner 后，仅将隔离 journal 中一条已完成记录的 acked 重置为 0，模拟 ACK 丢失；重启经真实 SHM 重送原报告并重新确认，断言账本结果不变且搜索不重复执行。搜索为本地 HTTP 协议夹具，网页 transport 为测试 classpath 专用替身，均不算真实公网认证；正式 JAR 不包含夹具类。

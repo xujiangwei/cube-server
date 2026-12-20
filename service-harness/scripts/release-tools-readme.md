@@ -2,7 +2,7 @@
 
 本包可独立解压运行，使用 Python 3.11 标准库。目标环境须具备配套的核心与技能 JAR、guard、Provider、工具和业务包。管理工具可独立更新，无需重启 JVM；包内不含 JAR、业务包、私钥或真实凭证。
 
-完整教程在工作区 `tutorials/src/content/docs/guide/11-promotion-and-rollback.md`，能力与恢复约定在 `cube-server/service-harness/RELEASE-MANAGEMENT.md`，首次安装见 `cube-server/service-harness/BUSINESS-DEPLOYMENT.md`。一个 Harness JVM 支持多个独立 model/Runner 单元。
+完整命令与能力约定在 `cube-server/service-harness/RELEASE-MANAGEMENT.md`，首次安装见 `cube-server/service-harness/BUSINESS-DEPLOYMENT.md`，业务接入步骤见工作区 `tutorials/README.md`。一个 Harness JVM 支持多个独立 model/Runner 单元。
 
 ## 本地检查
 
