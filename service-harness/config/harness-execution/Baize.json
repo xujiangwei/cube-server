@@ -1,5 +1,5 @@
 {
-  "adapter": "openai-json-v2",
+  "adapter": "openai-json",
   "backend": "java-inference",
   "capabilities": [
     "resource_decisions"
@@ -21,7 +21,7 @@
   },
   "templateOverhead": 4096,
   "tokenizer": {
-    "id": "transport-bytes-v1",
+    "id": "transport-bytes",
     "version": "1"
   },
   "version": "1"

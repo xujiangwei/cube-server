@@ -48,7 +48,7 @@ public final class ExecutionAdmin {
                 .put("toolSetVersion", "broker-tools");
         Files.write(execution.resolve("trusted-python.json"), RuntimeSupport.bytes(trusted), StandardOpenOption.CREATE_NEW);
         for (String model : new String[]{"Baize", "Baize2"}) {
-            JSONObject definition = ModelProfiles.model(model)
+            JSONObject definition = ModelProfiles.model(model, model.equals("Baize2"), model.equals("Baize") ? 40960 : 65536)
                     .put("version", DefaultProfiles.execution(model).getJSONObject("model").getString("version"));
             Files.write(execution.resolve(model + ".json"), RuntimeSupport.bytes(definition), StandardOpenOption.CREATE_NEW);
         }

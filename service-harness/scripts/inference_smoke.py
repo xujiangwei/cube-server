@@ -1,4 +1,4 @@
-"""Real Cell + three Python v3 workers + same-JVM AIGCService/registered Unit fixtures.
+"""Real Cell + three Python model workers + same-JVM AIGCService/registered Unit fixtures.
 
 The Unit transport simulates hardware only. No live model, credentials or weights are used.
 """
@@ -128,8 +128,8 @@ inference.node.id=offline-smoke
             assert len(caps["registeredWorkers"]) == 3 and all(w["ready"] for w in caps["registeredWorkers"]), caps
             with sqlite3.connect(root / "data/harness_execution.db") as db:
                 assert db.execute("SELECT COUNT(*) FROM harness_inference WHERE actual_finished=1").fetchone()[0] == 6
-                assert db.execute("SELECT COUNT(DISTINCT worker_id) FROM harness_model_job WHERE execution_protocol=3").fetchone()[0] == 3
-            report = dict(test="Cell v3 -> same-JVM AIGCService -> registered Baize/Baize2 Unit fixture", runs=6,
+                assert db.execute("SELECT COUNT(DISTINCT worker_id) FROM harness_model_job WHERE model_id<>'scripted'").fetchone()[0] == 3
+            report = dict(test="Cell -> same-JVM AIGCService -> registered Baize/Baize2 Unit fixture", runs=6,
                 pythonWorkers=3, physicalCapacity=2, realModel=False, heartbeat="lease retained during 2.2s inference with 1s lease")
             (root / "report.json").write_text(json.dumps(report, indent=2))
             print("PASS:", json.dumps(report), flush=True)

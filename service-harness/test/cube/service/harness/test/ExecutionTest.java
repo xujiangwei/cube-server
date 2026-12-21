@@ -17,7 +17,7 @@ import static cube.service.harness.test.RuntimeTest.*;
  *
  * <p>覆盖共享物理容量记账、不可变派发重放、断连与未知完成隔离、迟到
  * actual_finished 对账、重复/冲突证据拒绝、唯一终态与 owner 租约、
- * Baize/Baize2 v2 profile 选择，以及 need_input 与逻辑超时语义。
+ * Baize/Baize2 profile 选择，以及 need_input 与逻辑超时语义。
  */
 public final class ExecutionTest {
     /** 模型作业账本；协调器与派发器共享其持久作业行与 backend 容量行。 */
@@ -26,7 +26,7 @@ public final class ExecutionTest {
     /** run 协调器；以租约/fence/checkpoint 推进资源循环并做终态对账。 */
     static RunCoordinator coordinator;
 
-    /** Cell v3 模型派发器；管理 worker 会话、共享处理槽与证据回放。 */
+    /** Cell 模型派发器；管理 worker 会话、共享处理槽与证据回放。 */
     static ModelDispatcher dispatcher;
 
     /**
@@ -37,20 +37,21 @@ public final class ExecutionTest {
      */
     static JSONObject descriptor(String backend) {
         return new JSONObject().put("model", "scripted").put("backendId", backend)
-                .put("adapter", "scripted-v1").put("capacity", 1).put("nativeTools", false)
-                .put("cancellation", "observe-only").put("budget", "transport-bytes-v1");
+                .put("adapter", "scripted").put("capacity", 1).put("nativeTools", false)
+                .put("cancellation", "observe-only").put("budget", "transport-bytes")
+                .put("maxInputBytes", 262144).put("maxWireBytes", 262144);
     }
 
     /**
-     * 构造 protocolVersion=2 的模型 worker 信封；describe 之外的动作附带健康标记。
+     * 构造模型 worker 信封；describe 之外的动作附带健康标记。
      *
      * @param worker worker 标识
      * @param instance 实例标识
      * @param action 协议动作（describe/poll/actual_finished 等）
-     * @return 填充协议版本、请求标识、凭据、角色与能力后的信封
+     * @return 填充请求标识、凭据、角色与能力后的信封
      */
     static JSONObject envelope(String worker, String instance, String action) {
-        JSONObject e = new JSONObject().put("protocolVersion", 2).put("requestId", key())
+        JSONObject e = new JSONObject().put("requestId", key())
                 .put("credential", "test-worker-credential-123456").put("workerId", worker)
                 .put("instanceId", instance).put("role", "model")
                 .put("capabilities", new JSONArray().put("model.round")).put("action", action);
@@ -250,7 +251,7 @@ public final class ExecutionTest {
         check(jobs.capacity().getJSONArray("backends").getJSONObject(0).getInt("occupied") == 1, "Wrong actual occupancy");
         fail("LEASE_BUSY", () -> store.acquire(T, S, completedRun, "other-owner", version(completedRun), 1000));
         for (String m : new String[]{"Baize", "Baize2"}) {
-            profiles.publish(T, ModelProfiles.model(m));
+            profiles.publish(T, ModelProfiles.model(m, m.equals("Baize2"), m.equals("Baize") ? 40960 : 65536));
         }
         jobs.report("b", report(second, new JSONObject().put("kind", "final").put("text", "second"), true));
         for (int i = 0; i < 4; i++) {
@@ -290,7 +291,7 @@ public final class ExecutionTest {
         pass("need_input releases capacity without busy-loop events; logical timeout retains slot; late physical completion and usage reconcile under a new fence without changing final state");
         coordinator.close();
         slowCoordinatorStep();
-        pass("JDBC: shared capacity, immutable dispatch, disconnect/unknown quarantine, late actual_finished, duplicate/conflicting evidence, unique final/owner, Baize/Baize2 v2 profiles");
+        pass("JDBC: shared capacity, immutable dispatch, disconnect/unknown quarantine, late actual_finished, duplicate/conflicting evidence, unique final/owner, Baize/Baize2 profiles");
     }
 
     /** Slow checkpoint/confirmation commits must not let the active step lose its ten-second lease. */

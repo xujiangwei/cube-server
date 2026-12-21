@@ -263,8 +263,7 @@ CREATE INDEX harness_context_run ON harness_context(run_id,run_version);
 CREATE TABLE harness_model_backend (
     backend_id VARCHAR(128) NOT NULL PRIMARY KEY,
     descriptor_hash VARCHAR(64) NOT NULL,
-    capacity INTEGER NOT NULL,
-    routing_hash VARCHAR(64)
+    capacity INTEGER NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE harness_model_job (
@@ -289,7 +288,6 @@ CREATE TABLE harness_model_job (
     cancel_requested INTEGER NOT NULL,
     outcome_json MEDIUMTEXT,
     created_at BIGINT NOT NULL,
-    execution_protocol INTEGER NOT NULL DEFAULT 2,
     dispatched_at BIGINT,
     finished_at BIGINT,
     cancelled_at BIGINT,
@@ -374,7 +372,7 @@ CREATE TABLE harness_tool_job (
     created_at BIGINT NOT NULL,
     cleanup_after BIGINT NOT NULL DEFAULT 0,
     cleanup_done INTEGER NOT NULL DEFAULT 0,
-    broker_protocol INTEGER NOT NULL DEFAULT 4,
+    broker_protocol INTEGER NOT NULL,
     runner_finished INTEGER NOT NULL DEFAULT 0,
     dispatched_at BIGINT,
     finished_at BIGINT,

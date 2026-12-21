@@ -38,7 +38,7 @@ public final class ModelJobStore {
     private final String lock;
 
     /** Predicate for workers without structured input, evaluated before selecting the first job. */
-    private final String legacyFormatFilter;
+    private final String unstructuredInputFilter;
 
     /**
      * 构造模型作业存储。
@@ -54,14 +54,13 @@ public final class ModelJobStore {
         String structured = mysql
                 ? "LOWER(JSON_UNQUOTE(" + value + "))='true'"
                 : "JSON_TYPE(j.request_json, '$.generation.structuredInput')='true' OR LOWER(" + value + ")='true'";
-        this.legacyFormatFilter = " AND NOT COALESCE((" + structured + "), 0)";
+        this.unstructuredInputFilter = " AND NOT COALESCE((" + structured + "), 0)";
     }
 
     /**
      * 登记或核对模型后端身份与容量。
      *
-     * <p>网关后端（descriptor 含 type）额外冻结 routing_hash：旧行缺省时补齐，
-     * 不一致则拒绝，保证在途 drain/对账沿用冻结的 v2 worker 身份。
+     * <p>后端身份与容量在首次注册后固定，后续注册必须完全一致。
      *
      * @param backend    后端 ID
      * @param descriptor 后端描述 JSON
@@ -79,31 +78,18 @@ public final class ModelJobStore {
                                                     + lock,
                                             id(backend)));
                     String digest = hash(descriptor);
-                    boolean gateway = descriptor.has("type");
                     if (old == null) {
                         update(
                                 c,
-                                "INSERT INTO harness_model_backend (backend_id,descriptor_hash,capacity,routing_hash) VALUES (?,?,?,?)",
+                                "INSERT INTO harness_model_backend (backend_id,descriptor_hash,capacity) VALUES (?,?,?)",
                                 backend,
                                 digest,
-                                capacity,
-                                gateway ? digest : null);
+                                capacity);
                     } else {
                         if (old.getInt("capacity") != capacity) {
                             throw new StoreException("BACKEND_IDENTITY_CONFLICT");
                         }
-                        if (gateway) {
-                            // 保留冻结的 v2 worker 身份，供在途 drain/对账继续使用。
-                            if (old.isNull("routing_hash")) {
-                                update(
-                                        c,
-                                        "UPDATE harness_model_backend SET routing_hash=? WHERE backend_id=?",
-                                        digest,
-                                        backend);
-                            } else if (!old.getString("routing_hash").equals(digest)) {
-                                throw new StoreException("BACKEND_IDENTITY_CONFLICT");
-                            }
-                        } else if (!old.getString("descriptor_hash").equals(digest)) {
+                        if (!old.getString("descriptor_hash").equals(digest)) {
                             throw new StoreException("BACKEND_IDENTITY_CONFLICT");
                         }
                     }
@@ -166,7 +152,7 @@ public final class ModelJobStore {
                             intent.getString("intent_hash"),
                             model.getString("id"),
                             ModelProfiles.adapterDigest(
-                                    model.optString("adapter", "scripted-v1")),
+                                    model.optString("adapter", "scripted")),
                             hash(payload.getJSONObject("request")),
                             request,
                             store.now(c));
@@ -177,7 +163,7 @@ public final class ModelJobStore {
     /**
      * 领取下一个模型作业；backend 行锁把容量检查串行化到共享该 backend 的所有 JVM 与 worker。
      *
-     * <p>已有 assigned 作业按原样重放；protocolVersion=2 时受 backend 物理容量
+     * <p>已有 assigned 作业按原样重放；scripted 直接执行时受 backend 物理容量
      * 与 worker 自身容量双重约束；仅领取所属 run 处于 running 的 queued 作业，
      * 认领冲突抛错。profile_digest 固定的是服务端 adapter 能力规范内容，
      * 由已校验的 adapter 声明选择，不读取 worker 摘要或部署身份。
@@ -185,7 +171,7 @@ public final class ModelJobStore {
      * @param worker         worker ID
      * @param instance       实例 ID
      * @param session        会话 ID
-     * @param descriptor     worker 能力描述（backendId、model、adapter、protocolVersion）
+     * @param descriptor     worker 能力描述（backendId、model、adapter、capabilities）
      * @param workerCapacity 该 worker 的模型处理容量
      * @param healthy        worker 自报健康；不健康则不派发
      * @return wire 作业对象；无合适作业时返回 null
@@ -200,8 +186,7 @@ public final class ModelJobStore {
             int workerCapacity,
             boolean healthy) {
         return poll(worker, instance, session, descriptor, workerCapacity, healthy,
-                new JSONObject().put("protocolVersion", descriptor.optInt("protocolVersion", 2))
-                        .put("sessionId", session).put("cancellations", cancellations(worker)), new JSONArray());
+                new JSONObject().put("sessionId", session).put("cancellations", cancellations(worker)), new JSONArray());
     }
 
     public JSONObject poll(String worker, String instance, String session, JSONObject descriptor,
@@ -241,12 +226,12 @@ public final class ModelJobStore {
                                             "SELECT COUNT(*) AS n FROM harness_model_job WHERE worker_id=? AND actual_finished=0 AND status<>'queued'",
                                             worker))
                                     .getInt("n");
-                    if ((descriptor.getString("adapter").equals("scripted-v1")
+                    if ((descriptor.getString("adapter").equals("scripted")
                             && occupied >= b.getInt("capacity"))
                             || own >= workerCapacity) {
                         return null;
                     }
-                    String formatFilter = descriptor.optBoolean("structuredInput", false) ? "" : legacyFormatFilter;
+                    String formatFilter = descriptor.optBoolean("structuredInput", false) ? "" : unstructuredInputFilter;
                     long afterCreated = Long.MIN_VALUE;
                     String afterJob = "";
                     while (true) {
@@ -273,7 +258,7 @@ public final class ModelJobStore {
                                     || roundInput.getLong("input_revision") != current.getLong("input_revision")) {
                                 continue;
                             }
-                            JSONObject candidate = new JSONObject(job.toString()).put("worker_id", worker).put("instance_id", instance).put("session_id", session).put("execution_protocol", descriptor.optInt("protocolVersion", 2));
+                            JSONObject candidate = new JSONObject(job.toString()).put("worker_id", worker).put("instance_id", instance).put("session_id", session);
                             if (!fits(candidate, descriptor, envelope)) {
                                 if (workers.length() > 0 && !anyFits(job, workers, envelope)) {
                                     JSONObject outcome = new JSONObject().put("status", "error").put("errorCode", "MODEL_REQUEST_TOO_LARGE")
@@ -287,20 +272,18 @@ public final class ModelJobStore {
                             }
                             if (update(
                                     c,
-                                    "UPDATE harness_model_job SET backend_id=?,worker_id=?,instance_id=?,session_id=?,execution_protocol=?,status='assigned' WHERE job_id=? AND status='queued'",
+                                    "UPDATE harness_model_job SET backend_id=?,worker_id=?,instance_id=?,session_id=?,status='assigned' WHERE job_id=? AND status='queued'",
                                     backend,
                                     worker,
                                     instance,
                                     session,
-                                    descriptor.optInt("protocolVersion", 2),
                                     job.getString("job_id"))
                                     != 1) {
                                 throw new StoreException("JOB_CLAIM_CONFLICT");
                             }
                             job.put("worker_id", worker)
                                     .put("instance_id", instance)
-                                    .put("session_id", session)
-                                    .put("execution_protocol", descriptor.optInt("protocolVersion", 2));
+                                    .put("session_id", session);
                             update(
                                     c,
                                     "UPDATE harness_model_job SET dispatched_at=? WHERE job_id=?",
@@ -329,12 +312,11 @@ public final class ModelJobStore {
             if (request.optJSONObject("generation") != null && request.getJSONObject("generation").optBoolean("structuredInput")
                     && !descriptor.optBoolean("structuredInput")) continue;
             JSONObject candidate = new JSONObject(job.toString()).put("worker_id", worker.getString("workerId"))
-                    .put("instance_id", worker.getString("instanceId")).put("session_id", "00000000-0000-0000-0000-000000000000")
-                    .put("execution_protocol", descriptor.optInt("protocolVersion", 2));
+                    .put("instance_id", worker.getString("instanceId")).put("session_id", "00000000-0000-0000-0000-000000000000");
             // A lower-bound envelope avoids rejecting a queued job because of another
             // worker's transient cancellation list or a longer request identifier.
             JSONObject response = new JSONObject(envelope.toString()).put("sessionId", "00000000-0000-0000-0000-000000000000")
-                    .put("protocolVersion", descriptor.optInt("protocolVersion", 2)).put("requestId", "x")
+                    .put("requestId", "x")
                     .put("cancellations", new JSONArray());
             if (fits(candidate, descriptor, response)) return true;
         }
@@ -362,7 +344,7 @@ public final class ModelJobStore {
                         .put("workerId", j.getString("worker_id"))
                         .put("instanceId", j.getString("instance_id"))
                         .put("sessionId", j.getString("session_id"));
-        if (j.optInt("execution_protocol", 2) >= 4) result.put("purpose", j.getString("purpose")).put("requiredCapability", j.getString("required_capability"));
+        result.put("purpose", j.getString("purpose")).put("requiredCapability", j.getString("required_capability"));
         return result;
     }
 
@@ -380,7 +362,7 @@ public final class ModelJobStore {
      * 记录 worker 上报的作业结果；重复未知必须一致。
      *
      * <p>已实际结束时按 outcome 幂等回放，冲突抛错；unknown 被隔离，后续持久
-     * completed 仍可结算，但 protocol=3 时 Java 已认证的未决观察直接忽略。
+     * completed 仍可结算。真实推理中 Java 已认证的未决观察由推理账本对账。
      *
      * @param worker worker ID
      * @param report 含 jobId/instanceId/requestHash/outcomeJson/actualFinished 的报告
@@ -422,7 +404,7 @@ public final class ModelJobStore {
                     if (j.getString("status").equals("unknown")
                             && !report.getBoolean("actualFinished")
                             && !j.getString("outcome_json").equals(result)) {
-                        if (j.getInt("execution_protocol") >= 3) {
+                        if (!j.getString("model_id").equals("scripted")) {
                             return null; // Java 已认证这一未决观察。
                         }
                         throw new StoreException("JOB_RESULT_CONFLICT");
@@ -545,7 +527,7 @@ public final class ModelJobStore {
                                         "backends",
                                         rows(
                                                 c,
-                                                "SELECT b.*, (SELECT COUNT(*) FROM harness_model_job j WHERE j.backend_id=b.backend_id AND j.status<>'queued' AND j.actual_finished=0 AND j.execution_protocol=2) + (SELECT COUNT(*) FROM harness_inference i WHERE i.backend_id=b.backend_id AND i.status<>'queued' AND i.actual_finished=0) AS occupied FROM harness_model_backend b"))
+                                                "SELECT b.*, (SELECT COUNT(*) FROM harness_model_job j WHERE j.backend_id=b.backend_id AND j.status<>'queued' AND j.actual_finished=0 AND j.model_id='scripted') + (SELECT COUNT(*) FROM harness_inference i WHERE i.backend_id=b.backend_id AND i.status<>'queued' AND i.actual_finished=0) AS occupied FROM harness_model_backend b"))
                                 .put(
                                         "workers",
                                         rows(

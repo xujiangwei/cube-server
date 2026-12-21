@@ -6,6 +6,7 @@
 
 package cube.service.harness.protocol;
 
+import cube.service.harness.store.JdbcRunStore;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -51,7 +52,8 @@ public final class Contract {
                             "maximum",
                             "items",
                             "maxItems",
-                            "minItems"));
+                            "minItems",
+                            "uniqueItems"));
 
     /**
      * 读取 classpath 下 {@code /contracts/} 目录中的契约资源文件。
@@ -190,8 +192,12 @@ public final class Contract {
             if (a.length() < schema.optInt("minItems", 0) || a.length() > schema.optInt("maxItems", Integer.MAX_VALUE)) {
                 bad();
             }
+            Set<String> seen = new HashSet<>();
             for (int i = 0; i < a.length(); i++) {
                 validate(a.get(i), schema.getJSONObject("items"));
+                if (schema.optBoolean("uniqueItems", false) && !seen.add(JdbcRunStore.canonical(a.get(i)))) {
+                    bad();
+                }
             }
         } else if (value instanceof String) {
             String s = (String) value;

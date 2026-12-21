@@ -1,16 +1,37 @@
 {
-  "scripted-v1": {
+  "scripted": {
     "spec": {
-      "adapter": "scripted-v1",
-      "model": "scripted",
-      "protocolVersion": 2,
+      "adapter": "scripted",
       "nativeTools": false,
-      "budget": "transport-bytes-v1",
-      "tokenizer": "transport-bytes-v1; remote tokenizer unverified",
-      "template": "harness-json-template-v1; remote chat template unverified",
+      "budget": "transport-bytes",
       "cancellation": "observe-only",
-      "maxRepairs": 1
+      "maxRepairs": 1,
+      "model": "scripted",
+      "tokenizer": "transport-bytes; remote tokenizer unverified",
+      "template": "harness-json-template; remote chat template unverified"
     },
-    "digest": "eec5eed6e8f5ad2ee7f2ee32e3f8302ec5d2db7d8c9e805e43c6b0aac37cad04"
+    "digest": "473590b59c31e135c598778f732d53dba70d2801f6632e56f48355f92907acc3"
+  },
+  "openai-json": {
+    "spec": {
+      "adapter": "openai-json",
+      "nativeTools": false,
+      "budget": "transport-bytes",
+      "cancellation": "observe-only",
+      "maxRepairs": 1,
+      "transport": "cell-java-inference"
+    },
+    "digest": "7771892f12003626e7ddd2bdda195203bb46a145bbc037941961398fa8afecfb"
+  },
+  "openai-tools": {
+    "spec": {
+      "adapter": "openai-tools",
+      "nativeTools": true,
+      "budget": "transport-bytes",
+      "cancellation": "observe-only",
+      "maxRepairs": 1,
+      "transport": "cell-java-inference"
+    },
+    "digest": "cb300eb29679a4858e6f1816885ad03c141fb86cc9735ab9ebea637232168a5d"
   }
 }

@@ -65,7 +65,7 @@ public final class DefaultProfiles {
                         .put("resource_decisions"))
                 .put("contextPolicy", new JSONObject()
                         .put("version", "context-v1")
-                        .put("budgetVersion", "transport-bytes-v1")
+                        .put("budgetVersion", "transport-bytes")
                         .put("outputReserve", 2048)
                         .put("maxSourceChars", 4096)
                         .put("compaction", "extractive-v1")

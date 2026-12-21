@@ -101,7 +101,7 @@ public final class ContextEngine {
     }
 
     /**
-     * Match supported semantics; legacy digest fields do not affect compatibility.
+     * 校验描述符的标识与资源修订。
      */
     private static boolean matches(JSONObject actual, JSONObject expected) {
         return expected.getString("id").equals(actual.optString("id"))
@@ -112,10 +112,10 @@ public final class ContextEngine {
      * 模型认证：backend 决定 tokenizer/template/adapter 的精确匹配要求。
      *
      * <p>java-inference 后端要求 adapter 与 nativeTools 匹配
-     * （openai-tools-v2 / openai-json-v2）、tokenizer 的 id/version 与 ModelProfiles 一致；
+     * （openai-tools / openai-json）、tokenizer 的 id/version 与 ModelProfiles 一致；
      * scripted 后端要求 certification
      * 为 offline-scripted、tokenizer 与本类 tokenizer() 一致。两者都还要求 template
-     * 的 id/version 与本类 template() 匹配。旧摘要字段不参与校验。
+     * 的 id/version 与本类 template() 匹配。
      *
      * @param model 固定的 model profile
      * @throws cube.service.harness.store.StoreException tokenizer/template/adapter 不匹配
@@ -123,7 +123,7 @@ public final class ContextEngine {
      */
     private void certify(JSONObject model) {
         if (model.getString("backend").equals("java-inference")) {
-            String adapter = model.getBoolean("nativeTools") ? "openai-tools-v2" : "openai-json-v2";
+            String adapter = model.getBoolean("nativeTools") ? "openai-tools" : "openai-json";
             if (!adapter.equals(model.getString("adapter"))
                     || !budgets.exact(model) && !matches(model.getJSONObject("tokenizer"),
                     cube.service.harness.execution.ModelProfiles.tokenizer())) {
@@ -357,7 +357,7 @@ public final class ContextEngine {
         if (!policy
                 .getString("budgetVersion")
                 .equals(
-                        budgets.exact(model) ? "model-tokens-v1" : model.getString("backend").equals("java-inference") ? "transport-bytes-v1" : "full-json-bytes-v1")
+                        budgets.exact(model) ? "model-tokens-v1" : model.getString("backend").equals("java-inference") ? "transport-bytes" : "full-json-bytes-v1")
                 || !policy.getString("version").equals("context-v1")
                 || !(Arrays.asList("resource-tools-v1", "file-tools-v1")
                 .contains(task.getString("toolSetVersion"))

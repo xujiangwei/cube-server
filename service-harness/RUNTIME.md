@@ -86,9 +86,9 @@ JSON 模型适配将已确认的 assistant 历史序列化为原决策 schema，
 
 显式启用 fixed-patrol-v1 的工作流可由安装的 guard 提供受约束规划视图；ContextEngine 只缩小已授权工具集合，并把固定连接器 schema、完整双层序列化示例纳入同一快照和预算。宿主提案持久记录为 workflow.binding，来源为 host:fixed-patrol-v1；它们复用普通 call intent、审批和回执。旧包及默认 CompletionGuard 不启用此路径。源授权撤销、配置不匹配、重复页、循环 cursor、无进展或越界均停止，不制造模型轮次或确认事实。
 
-上下文策略使用 `context-v1` / `extractive-v1`；java-inference 的预算版本为 `transport-bytes-v1`，scripted 为 `full-json-bytes-v1`。模型按 tokenizer/template 的 ID、版本及 adapter/nativeTools 匹配，不要求填写配置摘要。渲染为 `harness-json-template-v1` 前缀加完整规范化请求；预算包含 messages、工具完整 schema、响应 schema、模板开销和 outputReserve，并另检查 maxInputBytes。字节计数不等于远端模型真实 token 用量。
+上下文策略使用 `context-v1` / `extractive-v1`；java-inference 的预算版本为 `transport-bytes`，scripted 为 `full-json-bytes-v1`。模型按 tokenizer/template 的 ID、版本及 adapter/nativeTools 匹配，adapter 摘要由安装契约计算；model profile 的 tokenizer/template 只填写 ID 和版本。渲染为 `harness-json-template-v1` 前缀加完整规范化请求；预算包含 messages、工具完整 schema、响应 schema、模板开销和 outputReserve，并另检查 maxInputBytes。字节计数不等于远端模型真实 token 用量。
 
-在线模型另用共享 `openai-wire-v1` 渲染器计量 Python 最终发送的 messages/tools、工具说明和参数示例，通过 wireDigest 校验两端一致性。作业上限 48000 字节独立于上下文上限，组装预留 Coordinator 增补空间。默认从扣除输出/修复预留的可用预算的 80% 提前触发，尽量压到 60%；检查点保存 sourceLimits 与归档证据，下一轮不自动重新扩张。探测低水位时保存首个满足硬预算的候选；最低可达视图仍超过软目标时恢复该候选并记录 targetUnreachable=true，避免耗尽正文额度。恢复同时还原资源游标。硬限制无法满足则拒绝。
+在线模型另用共享 `openai-wire-v1` 渲染器计量 Python 最终发送的 messages/tools、工具说明和参数示例，通过 wireDigest 校验两端一致性。默认模型输入上限为 128 KiB，最高 256 KiB；实际派发同时受 model profile、worker 声明、完整信封和 Java/Python 传输上限约束，组装时预留 Coordinator 增补空间。默认从扣除输出/修复预留的可用预算的 80% 提前触发，尽量压到 60%；检查点保存 sourceLimits 与归档证据，下一轮不自动重新扩张。探测低水位时保存首个满足硬预算的候选；最低可达视图仍超过软目标时恢复该候选并记录 targetUnreachable=true，避免耗尽正文额度。恢复同时还原资源游标。硬限制无法满足则拒绝。
 
 先按 maxSourceChars 提取资源与工具文本，压力下归档可移除的完整组，再确定性缩短保留来源的正文。合法工具 dataJson 使用 `structured-json-v1`：保留 JSON 结构、数组覆盖、完整 Ref/Id/cursor/version/hash、URL/URI、source/location/fileCode、release/path、answer/response 和未知字段字符串，递归处理内嵌 JSON；只缩短 text/content/snippet/description 等显式正文。只有已确认来源为 resource.read 且 offset/nextOffset 为有效整数的根结果，才在可见 text 变化时修正 nextOffset，并保留非空正文至少一个 codepoint。普通业务对象及嵌套对象不因同名字段而改写游标。原任务、权限、调用参数、schema、pending 与原始账本不改写。审计记录实际 retainedCodePoints 和正文额度 textAllowanceCodePoints。
 

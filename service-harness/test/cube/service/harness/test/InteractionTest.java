@@ -336,7 +336,7 @@ public final class InteractionTest {
         bounded.append(T,S,run,key(),instruction("second"));
         expect("MESSAGE_QUEUE_FULL",()->bounded.append(T,S,run,key(),instruction("total overflow")));
         complete(old,finalAnswer("old"));JSONObject latest=dispatch(run,true);complete(latest,finalAnswer("bounded"));advance(run);
-        check(!ExecutionTest.dispatcher.ready(new JSONObject().put("id","scripted").put("adapter","scripted-v1")
+        check(!ExecutionTest.dispatcher.ready(new JSONObject().put("id","scripted").put("adapter","scripted")
                 .put("generation",new JSONObject().put("structuredInput",true))),"legacy worker claimed structured input readiness");
     }
     static void legacyWaitAndExpiry() throws Exception {

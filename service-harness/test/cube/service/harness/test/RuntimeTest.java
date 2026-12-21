@@ -420,6 +420,7 @@ public final class RuntimeTest {
         // model/runtime profile：旧 schema、错误 backend/mode 一律拒绝。
         invalid(() -> profiles.publish(T, RuntimeSupport.copy(model).put("schemaVersion", 1)));
         invalid(() -> profiles.publish(T, RuntimeSupport.copy(model).put("schemaVersion", 2)));
+        invalid(() -> profiles.publish(T, RuntimeSupport.copy(model).put("schemaVersion", 3)));
         invalid(() -> profiles.publish(T, RuntimeSupport.copy(model).put("schemaVersion", 4)));
         invalid(() -> profiles.publish(T, RuntimeSupport.copy(model).put("schemaVersion", "3")));
         invalid(() -> profiles.publish(T, RuntimeSupport.copy(model).put("backend", "java-inference")));
@@ -667,18 +668,6 @@ public final class RuntimeTest {
         profiles.publish(T, task("bad", release, "wrong-tokenizer", 16));
         String mismatch = run("bad", "test");
         fail("TOKENIZER_MISMATCH", () -> contexts.assemble(identity, mismatch, new JSONArray()));
-        // 旧 schemaVersion=3 与摘要字段允许保留，恢复仍校验完整快照证据。
-        JSONObject legacy = RuntimeSupport.copy(model).put("id", "legacy-descriptors").put("schemaVersion", 3);
-        legacy.getJSONObject("tokenizer").put("digest", "obsolete-tokenizer");
-        legacy.getJSONObject("template").put("digest", "obsolete-template");
-        profiles.publish(T, legacy);
-        profiles.publish(T, task("legacy", release, "legacy-descriptors", 16));
-        String compatible = run("legacy", "legacy descriptor compatibility");
-        JdbcRunStore.Lease compatibleLease = running(compatible, 60000);
-        JSONObject legacySnapshot = contexts.assemble(identity, compatible, new JSONArray());
-        JSONObject legacySaved = contexts.checkpoint(compatibleLease, version(compatible), legacySnapshot);
-        check(JdbcRunStore.canonical(contexts.restore(identity, compatible, legacySaved.getString("digest")))
-                .equals(JdbcRunStore.canonical(legacySnapshot)), "legacy descriptor restore mismatch");
         JSONObject tiny = RuntimeSupport.copy(model).put("id", "tiny").put("maxContextTokens", 128);
         profiles.publish(T, tiny);
         profiles.publish(T, task("tiny", release, "tiny", 0));

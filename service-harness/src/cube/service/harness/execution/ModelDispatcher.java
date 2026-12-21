@@ -17,8 +17,7 @@ import java.util.*;
  * 模型 worker 的拉取传输：instance/session 护栏 + 描述符登记 + 就绪/容量聚合。
  *
  * <p>只有可信配置授予容量：describe 时按 worker.&lt;id&gt;.* 白名单校验角色、模型、adapter
- * 能力与 backend 容量，未授权一律拒绝。protocolVersion=2 为 scripted 执行，
- * protocolVersion=3 走 Java 推理网关（inference_* 动作、usage 账本以 Java 为准）。
+ * 能力与 backend 容量。scripted 直接执行，真实模型通过 Java 推理网关调用后端，usage 由 Java 账本结算。
  * actual_finished 的 outcome 先过 ModelProtocol 语义校验，再经推理账本 reconcile 对账，
  * 覆盖 worker 对物理结束与用量的自行断言。
  */
@@ -40,7 +39,7 @@ public final class ModelDispatcher {
     private final Properties config;
 
     /**
-     * 推理网关；v2 scripted 部署下可为 null（协议 3 动作会拒绝）。
+     * 推理网关，scripted 部署下可为 null。
      */
     private final InferenceGateway inference;
 
@@ -55,7 +54,7 @@ public final class ModelDispatcher {
     private final Map<String, Boolean> health = new HashMap<>();
 
     /**
-     * 无推理网关的构造：仅支持 protocolVersion=2 scripted 执行。
+     * 无推理网关的 scripted 执行构造。
      *
      * @param jobs   模型作业账本
      * @param config 可信配置
@@ -66,12 +65,12 @@ public final class ModelDispatcher {
     }
 
     /**
-     * 完整构造：传入推理网关后同时支持 protocolVersion=3。
+     * 完整构造，接入真实模型推理网关。
      *
      * @param jobs      模型作业账本
      * @param config    可信配置
      * @param lease     会话租约时长（毫秒）
-     * @param inference 推理网关；可为 null（禁用协议 3）
+     * @param inference 推理网关；scripted 部署下可为 null
      */
     public ModelDispatcher(ModelJobStore jobs, Properties config, long lease, InferenceGateway inference) {
         this.jobs = jobs;
@@ -85,21 +84,20 @@ public final class ModelDispatcher {
      *
      * <p>describe 先按白名单校验并登记描述符；normalized 去掉 descriptor/report/healthy 与
      * 推理字段后映射为 register/drain/unregister/heartbeat 交会话注册表。响应 ready 综合
-     * 会话就绪、健康标记与后端就绪（协议 3 查推理网关，v2 要求 scripted 模型）。
+     * 会话就绪、健康标记与后端就绪（真实模型检查推理网关，scripted 检查本地能力）。
      * actual_finished 核对 job 归属后经账本对账；poll 仅在 ready 时下发作业。
      *
-     * @param request   worker 请求（action、workerId、protocolVersion、requestId 等）
+     * @param request   worker 请求（action、workerId、requestId 等）
      * @param transport 传输层观测值（如 RTT），交会话注册表
      * @param valid     传输凭据/时效的判定函数
-     * @return 响应对象（ready、job、inference、cancellations、protocolVersion 等）
+     * @return 响应对象（ready、job、inference、cancellations 等）
      * @throws IllegalArgumentException FORBIDDEN、MODEL_PROFILE_MISMATCH、BACKEND_REQUIRED、
      *                                  BACKEND_CAPACITY_MISMATCH、INFERENCE_REQUIRED、
-     *                                  STALE_SESSION、PROTOCOL_MISMATCH、JOB_EVIDENCE_MISMATCH
+     *                                  STALE_SESSION、JOB_EVIDENCE_MISMATCH
      *                                  及 ModelProtocol/InferenceGateway 转出的错误码
      */
     public synchronized JSONObject apply(JSONObject request, long transport, java.util.function.BooleanSupplier valid) {
         String action = request.getString("action"), worker = request.getString("workerId");
-        int protocol = request.getInt("protocolVersion");
         JSONObject descriptor = descriptions.get(worker);
         if (action.equals("describe")) {
             descriptor = new JSONObject(request.getJSONObject("descriptor").toString());
@@ -109,11 +107,11 @@ public final class ModelDispatcher {
                 throw new IllegalArgumentException("FORBIDDEN");
             }
             String model = descriptor.getString("model");
-            String adapter = protocol >= 3 && !model.equals("scripted") ? (descriptor.getBoolean("nativeTools") ? "openai-tools-v2" : "openai-json-v2")
-                    : "scripted-v1";
+            String adapter = !model.equals("scripted") ? (descriptor.getBoolean("nativeTools") ? "openai-tools" : "openai-json")
+                    : "scripted";
             if (!adapter.equals(descriptor.getString("adapter"))
                     || !"observe-only".equals(descriptor.getString("cancellation"))
-                    || !"transport-bytes-v1".equals(descriptor.getString("budget"))) {
+                    || !"transport-bytes".equals(descriptor.getString("budget"))) {
                 throw new IllegalArgumentException("MODEL_PROFILE_MISMATCH");
             }
             String backend = config.getProperty(prefix + "backend");
@@ -124,10 +122,10 @@ public final class ModelDispatcher {
             if (capacity < 1 || capacity > 32) {
                 throw new IllegalArgumentException("BACKEND_CAPACITY_MISMATCH");
             }
-            if (adapter.equals("scripted-v1")) {
+            if (adapter.equals("scripted")) {
                 if (!backend.equals(descriptor.getString("backendId"))
                         || descriptor.getInt("capacity") != capacity
-                        || descriptor.getBoolean("nativeTools") != model.equals("Baize2")) {
+                        || descriptor.getBoolean("nativeTools")) {
                     throw new IllegalArgumentException("BACKEND_CAPACITY_MISMATCH");
                 }
                 jobs.backend(backend, descriptor, capacity);
@@ -141,7 +139,7 @@ public final class ModelDispatcher {
                         capacity);
                 descriptor.put("backendId", backend).put("capacity", capacity);
             }
-            descriptor.put("protocolVersion", protocol).put("capabilities", request.getJSONArray("capabilities"));
+            descriptor.put("capabilities", request.getJSONArray("capabilities"));
         }
         JSONObject normalized = new JSONObject(request.toString());
         normalized.remove("descriptor");
@@ -162,15 +160,12 @@ public final class ModelDispatcher {
         if (descriptor == null) {
             throw new IllegalArgumentException("STALE_SESSION");
         }
-        if (descriptor.optInt("protocolVersion", 2) != protocol) {
-            throw new IllegalArgumentException("PROTOCOL_MISMATCH");
-        }
         health.put(worker, request.optBoolean("healthy", true));
         response.put("ready", response.getBoolean("ready") && health.get(worker)
-                && (!descriptor.getString("adapter").equals("scripted-v1") ? inference.ready(descriptor) : descriptor.getString("model").equals("scripted")));
+                && (!descriptor.getString("adapter").equals("scripted") ? inference.ready(descriptor) : descriptor.getString("model").equals("scripted")));
         if (action.equals("actual_finished")) {
             JSONObject report = new JSONObject(request.getJSONObject("report").toString());
-            if (!descriptor.getString("adapter").equals("scripted-v1")) {
+            if (!descriptor.getString("adapter").equals("scripted")) {
                 JSONObject bound = jobs.jobById(report.getString("jobId"));
                 if (bound == null
                         || !worker.equals(bound.optString("worker_id"))
@@ -184,10 +179,10 @@ public final class ModelDispatcher {
             jobs.report(worker, report);
         }
         if (action.startsWith("inference_")) {
-            if (descriptor.getString("adapter").equals("scripted-v1")) throw new IllegalArgumentException("INFERENCE_REQUIRED");
+            if (descriptor.getString("adapter").equals("scripted")) throw new IllegalArgumentException("INFERENCE_REQUIRED");
             response.put("inference", inference.apply(request));
         }
-        response.put("protocolVersion", protocol).put("requestId", request.getString("requestId")).put("ok", true)
+        response.put("requestId", request.getString("requestId")).put("ok", true)
                 .put("cancellations", jobs.cancellations(worker));
         if (action.equals("poll")) {
             JSONObject job = jobs.poll(worker, request.getString("instanceId"), request.getString("sessionId"), descriptor, 1,
@@ -210,7 +205,7 @@ public final class ModelDispatcher {
             JSONObject w = out.getJSONObject(i);
             boolean healthy = Boolean.TRUE.equals(health.get(w.getString("workerId")));
             JSONObject d = descriptions.get(w.getString("workerId"));
-            boolean backendReady = !d.getString("adapter").equals("scripted-v1") ? inference.ready(d) : d.getString("model").equals("scripted");
+            boolean backendReady = !d.getString("adapter").equals("scripted") ? inference.ready(d) : d.getString("model").equals("scripted");
             w.put("healthy", healthy).put("ready", w.getBoolean("ready") && healthy && backendReady).put("descriptor", d);
         }
         return out;
@@ -245,7 +240,7 @@ public final class ModelDispatcher {
         for (Object raw : snapshot()) {
             JSONObject worker = (JSONObject) raw, descriptor = worker.getJSONObject("descriptor");
             if (worker.getBoolean("ready") && descriptor.getString("model").equals(model.getString("id"))
-                    && descriptor.getString("adapter").equals(model.optString("adapter", "scripted-v1"))
+                    && descriptor.getString("adapter").equals(model.optString("adapter", "scripted"))
                     && interactionCompatible(model, descriptor)) {
                 for (Object capability : descriptor.getJSONArray("capabilities")) result.add((String) capability);
             }
@@ -258,7 +253,7 @@ public final class ModelDispatcher {
         for (int i = 0; i < list.length(); i++) {
             JSONObject worker = list.getJSONObject(i), descriptor = worker.getJSONObject("descriptor");
             if (worker.getBoolean("ready") && descriptor.getString("model").equals(model.getString("id"))
-                    && descriptor.getString("adapter").equals(model.optString("adapter", "scripted-v1"))
+                    && descriptor.getString("adapter").equals(model.optString("adapter", "scripted"))
                     && interactionCompatible(model, descriptor))
                 return true;
         }
@@ -281,7 +276,7 @@ public final class ModelDispatcher {
         for (int i = 0; i < workers.length(); i++) {
             JSONObject worker = workers.getJSONObject(i), d = worker.getJSONObject("descriptor");
             if (!worker.getBoolean("ready") || !d.getString("model").equals(model.getString("id"))
-                    || !d.getString("adapter").equals(model.optString("adapter", "scripted-v1"))
+                    || !d.getString("adapter").equals(model.optString("adapter", "scripted"))
                     || !interactionCompatible(model, d))
                 continue;
             ready = true;
@@ -290,7 +285,7 @@ public final class ModelDispatcher {
             count[0]++;
             if (!busy.contains(worker.getString("workerId"))) count[1]++;
             if (!limits.containsKey(backend)) {
-                JSONObject limit = !d.getString("adapter").equals("scripted-v1") ? inference.capacity(d)
+                JSONObject limit = !d.getString("adapter").equals("scripted") ? inference.capacity(d)
                         : new JSONObject().put("registered", d.getInt("capacity")).put("available", d.getInt("capacity"));
                 limits.put(backend, limit);
                 JSONArray groups = CapacityBudget.entries(limit);
@@ -375,12 +370,12 @@ public final class ModelDispatcher {
                 if (idle) {
                     processing[1]++;
                 }
-                if (!d.getString("adapter").equals("scripted-v1")) {
+                if (!d.getString("adapter").equals("scripted")) {
                     if (!row.models.containsKey(model)) {
                         row.models.put(model, inference.capacity(d));
                     }
                 } else {
-                    row.legacy = true;
+                    row.scripted = true;
                 }
             }
         }
@@ -400,8 +395,8 @@ public final class ModelDispatcher {
         for (CapacityView row : views) {
             JSONObject backend = row.backend;
             int physical = Math.max(0, backend.getInt("capacity") - backend.getInt("occupied"));
-            int live = row.legacy ? physical : 0;
-            int registered = row.legacy ? row.ready : 0;
+            int live = row.scripted ? physical : 0;
+            int registered = row.scripted ? row.ready : 0;
             List<String> modelOrder = new ArrayList<>(row.models.keySet());
             modelOrder.sort((a, b) -> Integer.compare(row.modelAvailable(b), row.modelAvailable(a)));
             for (String model : modelOrder) {
@@ -496,9 +491,9 @@ public final class ModelDispatcher {
         int registered;
 
         /**
-         * 是否存在 protocolVersion&lt;3 的 worker（scripted 容量路径）。
+         * 是否存在 scripted 直接执行 worker。
          */
-        boolean legacy;
+        boolean scripted;
 
         /**
          * 用 backend 行构造聚合行。
@@ -520,12 +515,12 @@ public final class ModelDispatcher {
         }
 
         /**
-         * 计算本 backend 当前可执行的工作量：legacy 用 worker 空闲数，否则按模型累加，受物理余量封顶。
+         * 计算本 backend 当前可执行的工作量：scripted 用 worker 空闲数，否则按模型累加，受物理余量封顶。
          *
          * @return 可执行工作量（不超过 capacity - occupied）
          */
         int executable() {
-            int free = legacy ? idle : 0;
+            int free = scripted ? idle : 0;
             for (String model : models.keySet()) {
                 free += modelAvailable(model);
             }

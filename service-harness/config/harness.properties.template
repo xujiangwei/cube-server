@@ -53,7 +53,7 @@ execution.runtime=resources@1
 execution.tenant.templates=./config/harness-tenant
 # /tasks 的预算取租户 policy.taskLimits 和请求 budget；已有租户使用 RuntimeAdmin enable-tasks 显式启用。
 # 默认 Task 为 24 小时墙钟、6 小时累计活动时间，最多两个并行子目标。
-# 模型 worker 使用 protocolVersion=4，声明 task-plan/replan/review/summary-v1 能力，旧 v3 仍可处理 /runs。
+# 模型 worker 共用当前协议，声明 model.task-plan、model.task-replan、model.task-review 和 model.task-summary 能力。
 # execution.json 的 child run 默认 16 轮、64 次工具、15 分钟墙钟和 10 分钟活动时间。
 # 外部 job/session 按 TOOLS.md 安装 ExternalExecutionProvider 或具体 UnitGatewayProvider 适配器。
 # 用户租户与主体由已验证的 Cube token 决定，不从请求或固定配置读取。
@@ -160,7 +160,7 @@ interaction.max.pending=32
 # providers 为提供方标识列表；class 为 Java 实现类，config 为该实现读取的私有配置路径。
 # broker.providers=my-skill
 # Optional trusted ModelBudgets.Counter implementations, installed in Java libs/.
-# Keep empty for explicitly estimated transport-bytes-v1 budgets. Custom model-tokens-v1
+# Keep empty for explicitly estimated transport-bytes budgets. Custom model-tokens-v1
 # profiles fail closed unless exactly one counter supports model/adapter/tokenizer/template.
 # model.token.counter.classes=com.example.VerifiedModelCounter
 # broker.provider.my-skill.class=your.skills.ReadOnlyProvider

@@ -77,7 +77,7 @@ public final class ContextCompactionTest {
 
         profiles.publish(T, ModelProfiles.model("context-wire", false, 40960).put("version", "1"));
         JSONObject online = task("context-wire", source, "context-wire", 4096);
-        online.getJSONObject("contextPolicy").put("budgetVersion", "transport-bytes-v1").put("maxInputBytes", 48000).put("outputReserve", 2048).put("finalWireGuard", true);
+        online.getJSONObject("contextPolicy").put("budgetVersion", "transport-bytes").put("maxInputBytes", 48000).put("outputReserve", 2048).put("finalWireGuard", true);
         profiles.publish(T, online);
         String wireRun = run("context-wire", "Read and explain " + text(23000)); JdbcRunStore.Lease wireLease = running(wireRun, 60000);
         ProgressTest.step(wireLease, 0, "resource.read", args, ProgressTest.success(page.toString()));
@@ -251,7 +251,7 @@ public final class ContextCompactionTest {
         profiles.publish(T, ModelProfiles.model("context-summary-large", false, 200000).put("version", "1"));
         JSONObject profile = task("context-summary-headroom", release, "context-summary-large", 4096);
         profile.getJSONObject("contextPolicy").put("adaptiveHistory", true).put("taskState", true).put("maxInputBytes", 30000)
-                .put("budgetVersion", "transport-bytes-v1").put("finalWireGuard", true).put("compressionTriggerPercent", 80).put("compressionTargetPercent", 60)
+                .put("budgetVersion", "transport-bytes").put("finalWireGuard", true).put("compressionTriggerPercent", 80).put("compressionTargetPercent", 60)
                 .put("semanticSummary", new JSONObject().put("enabled", true).put("maxCalls", 1).put("outputReserve", 2048).put("maxSummaryBytes", 4096));
         profiles.publish(T, profile);
         int scheduled = 0;
@@ -304,7 +304,7 @@ public final class ContextCompactionTest {
         intent(lease, "round", "round-model", new JSONObject().put("request", request));
         jobs.enqueue(lease, row(lease.runId, "round", "round-model"), model);
         JSONObject descriptor = new JSONObject().put("backendId", "context-backend").put("model", model.getString("id"))
-                .put("adapter", model.getString("adapter")).put("protocolVersion", 3);
+                .put("adapter", model.getString("adapter"));
         jobs.backend("context-backend", new JSONObject().put("backendId", "context-backend").put("type", "unit"), 8);
         return jobs.poll(worker, "instance-" + worker, "session-" + worker, descriptor, 1, true);
     }
@@ -334,7 +334,7 @@ public final class ContextCompactionTest {
         fail("INFERENCE_PROFILE_MISMATCH", () -> inference.submit(bounded.getString("jobId"), "bounded", "instance-bounded", "instance-bounded", 4, JdbcRunStore.hash(wire), wire));
 
         JSONObject profile = task("context-summary", catalog.pinned(T, S, run).getJSONArray("releases").getJSONObject(0).getString("digest"), "context-wire", 4096);
-        profile.getJSONObject("contextPolicy").put("adaptiveHistory", true).put("taskState", true).put("budgetVersion", "transport-bytes-v1")
+        profile.getJSONObject("contextPolicy").put("adaptiveHistory", true).put("taskState", true).put("budgetVersion", "transport-bytes")
                 .put("outputReserve", 2048).put("maxInputBytes", 48000).put("finalWireGuard", true).put("compressionTriggerPercent", 80).put("compressionTargetPercent", 60)
                 .put("semanticSummary", new JSONObject().put("enabled", true).put("maxCalls", 1).put("outputReserve", 512).put("maxSummaryBytes", 4096));
         profiles.publish(T, profile);

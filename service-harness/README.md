@@ -27,7 +27,7 @@
 | [RESILIENCE.md](RESILIENCE.md) | 接单开关、drain、停机、升级及故障处理 |
 | [TRACE.md](TRACE.md) | 诊断导出、反馈、离线回放及有证据绑定的质量评测/基线比较 |
 | 巡检业务与评估入口 | 业务资源、可复现评估和样本来源（在工作区 `patrol/` 配套工程中维护）；评分契约与适用边界集中于 TRACE.md |
-| [CONTRACT.md](CONTRACT.md) | 协议、注册租约、幂等和兼容规则 |
+| [CONTRACT.md](CONTRACT.md) | 协议、注册租约、幂等和能力声明 |
 
 业务 REST 的完整定义见 [REST API 文档](../docs/rest-api/README.md)（生成页面 `output/index.html#api-Harness`，源文件 `src/Harness.js`）。客户技能教程与示例位于工作区 `skill/` 配套工程。
 
@@ -57,7 +57,7 @@ flowchart LR
 4. 模型决策经 Java 校验后执行资源操作、派发受控工具、等待用户/审批，或提交最终结果。普通模型文本中的代码不会自动执行；动态代码须使用专门配置的 sandbox 链路。
 5. Java 提交事件、结果及实际用量，客户端通过 dispatcher 查询或续读有限 SSE 页。文件控制使用 SHM 消息，文件字节使用同一节点、同一会话的原生流。
 
-长任务使用 `/harness/v1/tasks`，由持久 Task 管理多个有界 child run、依赖关系、最多两个并行子目标和任务范围验收。任务阶段使用 v4 模型 worker，部署步骤与已有租户的显式策略迁移集中于[业务能力部署](BUSINESS-DEPLOYMENT.md#长任务部署与人工运行)。`/runs` 和 v3 模型 worker 继续提供原有单次执行入口。
+长任务使用 `/harness/v1/tasks`，由持久 Task 管理多个有界 child run、依赖关系、最多两个并行子目标和任务范围验收。任务阶段由模型 worker 按能力提供，部署步骤与已有租户的显式策略迁移集中于[业务能力部署](BUSINESS-DEPLOYMENT.md#长任务部署与人工运行)。`/runs` 提供单次执行入口，与长任务共用当前模型协议。
 
 一个 JVM 支持多个 model/runner，包括多个同角色单元。每个逻辑单元必须独占 workerId、runtimeDir、实例身份、journal 和租约；一个 Python 节点进程可承载多个逻辑单元；Java 按角色、能力、健康及实际空闲容量调度。共享物理模型后端使用同一 backendId 计容，新增 worker 不会增加该后端的物理容量。
 

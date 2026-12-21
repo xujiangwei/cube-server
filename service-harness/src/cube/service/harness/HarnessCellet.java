@@ -109,7 +109,7 @@ public final class HarnessCellet extends AbstractCellet {
 
     /**
      * worker 侧监听入口：单个 STRING Stuff 视为 worker 原始 JSON 信封
-     * （v1 基础协议、协议 2/3 模型或 tool/sandbox runner），
+     * （基础探针、模型或 tool/sandbox runner），
      * 其余形态按 dispatcher 业务报文转 onBusiness。
      *
      * @param context   TalkContext，提供 sessionId 与会话有效性

@@ -23,7 +23,7 @@ import org.json.JSONObject;
 public final class HarnessDoctor {
     /**
      * 执行配置自检：要求 JDK 8，加载私有配置，启用存储时构造 JdbcRunStore 校验连通性，
-     * 最后打印健康/运维监听地址、本地契约校验结果与支持的 worker 协议版本。
+     * 最后打印健康/运维监听地址、本地契约校验结果与支持的 worker 契约类型。
      *
      * @param args 命令行参数，当前实现未使用
      * @throws IllegalStateException 运行的 JVM 不是 JDK 8（java.version 非 1.8.*）
@@ -48,6 +48,6 @@ public final class HarnessDoctor {
         ModelProtocol.verify();
         ToolProtocol.verify();
         System.out.println("Harness config valid; HTTP=" + config.host() + ":" + config.port()
-                + "; contracts=valid; workerProtocols=probe:1,model:2/3,runner:" + ToolProtocol.VERSION);
+                + "; contracts=valid; workerContracts=probe,model,tool,sandbox");
     }
 }

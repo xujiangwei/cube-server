@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * v1 基础协议注册表：register/heartbeat/echo/drain/unregister 的登记、租约与状态查询。
+ * 基础 worker 注册表，处理 register/heartbeat/echo/drain/unregister 的登记、租约与状态查询。
  * <p>所有状态迁移都在 synchronized 方法内串行完成；身份围栏由 transport 会话与
  * 租约 nonce 共同保证——旧连接、旧实例、旧 nonce 一律按 STALE_SESSION 拒绝。
  * 注册上限 64 条；空闲租约（默认 6 秒，可配置）过期自动移除；

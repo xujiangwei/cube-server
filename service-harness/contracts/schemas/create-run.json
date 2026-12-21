@@ -48,6 +48,18 @@
       },
       "maxItems": 64
     },
+    "taskId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_.:-]+$"
+    },
+    "subgoalId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_.:-]+$"
+    },
     "parentRunId": {
       "type": "string",
       "minLength": 1,
@@ -69,18 +81,6 @@
     "conversationInstructions": {
       "type": "string",
       "maxLength": 4096
-    },
-    "taskId": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 128,
-      "pattern": "^[A-Za-z0-9_.:-]+$"
-    },
-    "subgoalId": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 128,
-      "pattern": "^[A-Za-z0-9_.:-]+$"
     }
   },
   "required": [

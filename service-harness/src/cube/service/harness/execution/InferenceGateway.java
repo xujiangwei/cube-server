@@ -28,7 +28,7 @@ import java.util.function.Supplier;
 /**
  * Java 推理网关：Cell 的 inference_* 提交短小，由独立派发线程先落账再调用后端。
  *
- * <p>链路为 Java 受理 → Cell v3（inference_submit/poll/cancel）→ 后端 provider；usage 与
+ * <p>链路为 Java 受理 → Cell（inference_submit/poll/cancel）→ 后端 provider；usage 与
  * 物理结束证据以 Java 账本为准，忽略 Python 的自行断言。派发前先 ledger.submit 持久化，
  * 再 ledger.claim（node+owner 唯一认领）后调用提供方；调用是否到达未知时以
  * MODEL_COMPLETION_UNKNOWN 收尾并保留物理容量，禁止自动重发。内部提供方保留 Unit 观察与

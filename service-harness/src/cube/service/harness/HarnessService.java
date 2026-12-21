@@ -50,7 +50,7 @@ import java.util.function.Function;
  *
  * <p>三类报文入口：
  * <ul>
- * <li>worker 原始 JSON：按报文形态分派到 v1 基础协议注册表、协议 2/3 模型 worker
+ * <li>worker 原始 JSON：按能力分派到基础探针注册表、模型 worker
  * 或 tool/sandbox runner；</li>
  * <li>dispatcher 业务报文（ActionDialect）：经有界业务执行池处理；</li>
  * <li>文件 SHM 流：按流名（transferId）转业务侧接收。</li>
@@ -86,7 +86,7 @@ public final class HarnessService extends AbstractModule {
     private HarnessConfig config;
 
     /**
-     * v1 基础协议注册表（最多 64 个 worker），与执行侧模型/runner 注册表相互独立。
+     * 基础探针注册表（最多 64 个 worker），与执行侧模型/runner 注册表相互独立。
      */
     private WorkerRegistry registry;
 
@@ -249,7 +249,7 @@ public final class HarnessService extends AbstractModule {
 
     /**
      * 启动模块（Kernel 调用，synchronized 与 stop 互斥）：
-     * 加载配置 → store.enabled 时自检数据库并建 RunStore → 建 v1 注册表 →
+     * 加载配置 → store.enabled 时自检数据库并建 RunStore → 建 worker 注册表 →
      * execution.enabled 时构建 ExecutionRuntime（要求 store 已就绪）→
      * 建 worker 请求池与业务执行池、业务分发器 →
      * 起健康/运维监听（执行启用走 Jetty；否则 JDK HttpServer 并另建 harness-http 池）→
@@ -429,7 +429,7 @@ public final class HarnessService extends AbstractModule {
     }
 
     /**
-     * Kernel 定时钩子：刷新 v1 注册表快照，snapshot 内部顺带清理过期租约条目。
+     * Kernel 定时钩子：刷新 worker 注册表快照，snapshot 内部顺带清理过期租约条目。
      *
      * @param module 本模块；本实现未使用
      * @param kernel 所属 Kernel；本实现未使用
@@ -465,134 +465,71 @@ public final class HarnessService extends AbstractModule {
     }
 
     /**
-     * worker 报文主入口，按报文形态分派：
-     * <ul>
-     * <li>带 runnerType：tool/sandbox runner 协议，校验协议版本与凭据后交 execution.runners；</li>
-     * <li>protocolVersion 2/3：模型协议，校验契约与凭据后交 execution.workers；</li>
-     * <li>其余：v1 基础协议，契约校验 + 凭据 + workerId/role 白名单后交注册表。</li>
-     * </ul>
-     * <p>只有 v1 响应会统一附带 protocolVersion=1、requestId 与 ok=true；
-     * 协议 2/3 与 runner 分支直接返回各自执行侧给出的响应。
-     * 无论成败，finally 中都写一条信封级结果日志。
-     *
-     * @param raw       worker 请求原始字节（单 STRING Stuff 载荷）
-     * @param transport Cell transport 会话标识，与 worker 注册/传输绑定
-     * @param valid     会话有效性探针，执行期间持续校验
-     * @return 响应 JSON；所有异常在本方法内转换为错误响应
-     * @throws IllegalArgumentException 协议不匹配（PROTOCOL_MISMATCH）、凭据无效（UNAUTHORIZED）、
-     *                                  worker 未授权（FORBIDDEN）、runner 未启用（RUNNER_DISABLED）、
-     *                                  服务未就绪（HARNESS_NOT_READY）、载荷超限（PAYLOAD_TOO_LARGE）等；
-     *                                  这些异常都在本方法内被捕获并转为错误响应，不会传播给调用方
+     * 按 runnerType 和模型能力选择当前契约，校验凭据后交对应调度器。
+     * 基础探针使用注册表，模型 worker 使用统一执行契约。
      */
     public JSONObject process(byte[] raw, long transport, BooleanSupplier valid) {
         String id = "";
-        int protocol = 1;
         String runnerType = null;
         JSONObject request = null;
         JSONObject response = null;
         Exception unexpected = null;
         try {
             request = StrictJson.object(raw);
-            if (request.has("runnerType")) {
-                runnerType = request.optString("runnerType", "");
-            }
-            if (!started.get()) {
-                throw new IllegalArgumentException("HARNESS_NOT_READY");
-            }
-            int declaredVersion = request.optInt("protocolVersion", 0);
-            if (declaredVersion == 2 || declaredVersion == 3) {
-                protocol = request.getInt("protocolVersion");
-            }
-            if (request.opt("requestId") instanceof String
-                    && request.getString("requestId").length() <= 128) {
+            if (request.has("runnerType")) runnerType = request.optString("runnerType", "");
+            if (!started.get()) throw new IllegalArgumentException("HARNESS_NOT_READY");
+            if (request.opt("requestId") instanceof String && request.getString("requestId").length() <= 128) {
                 id = request.getString("requestId");
             }
+            boolean model = false;
+            JSONArray capabilities = request.optJSONArray("capabilities");
+            if (capabilities != null) {
+                for (Object capability : capabilities) {
+                    if (capability instanceof String && ((String) capability).startsWith("model.")) model = true;
+                }
+            }
             if (runnerType != null) {
-                Object version = request.opt("protocolVersion");
-                if (!(version instanceof Number)
-                        || ((Number) version).doubleValue() != ToolProtocol.VERSION) {
-                    throw new IllegalArgumentException("PROTOCOL_MISMATCH");
-                }
                 ToolProtocol.parse("runner-request", raw);
-                if (!equal(
-                        config.values.getProperty("worker.credential"),
-                        request.getString("credential"))) {
-                    throw new IllegalArgumentException("UNAUTHORIZED");
-                }
-                if (execution == null || execution.runners == null) {
-                    throw new IllegalArgumentException("RUNNER_DISABLED");
-                }
-                response = execution.runners.apply(request, transport, valid);
-                return response;
+            } else if (model) {
+                ModelProtocol.parse("model-worker-request", raw);
+            } else {
+                Contract.validate(request, StrictJson.object(Contract.resource("schemas/worker-request.json")));
             }
-            if (protocol == 2 || protocol == 3 || protocol == 4) {
-                if (execution == null) {
-                    protocol = 1;
-                    throw new IllegalArgumentException("PROTOCOL_MISMATCH");
-                }
-                ModelProtocol.parse(
-                        protocol == 4 ? "model-worker-v4-request" : protocol == 3 ? "model-worker-v3-request" : "model-worker-request", raw);
-                if (!equal(
-                        config.values.getProperty("worker.credential"),
-                        request.getString("credential"))) {
-                    throw new IllegalArgumentException("UNAUTHORIZED");
-                }
-                response = execution.workers.apply(request, transport, valid);
-                return response;
-            }
-            if (request.has("protocolVersion")
-                    && (!(request.get("protocolVersion") instanceof Number)
-                    || ((Number) request.get("protocolVersion")).doubleValue() != 1)) {
-                throw new IllegalArgumentException("PROTOCOL_MISMATCH");
-            }
-            byte[] schemaBytes = Contract.resource("schemas/worker-request.json");
-            JSONObject schema = new JSONObject(new String(schemaBytes, StandardCharsets.UTF_8));
-            Contract.validate(request, schema);
-            if (!equal(
-                    config.values.getProperty("worker.credential"),
-                    request.getString("credential"))) {
+            if (!equal(config.values.getProperty("worker.credential"), request.getString("credential"))) {
                 throw new IllegalArgumentException("UNAUTHORIZED");
             }
-            if (!config.authorizedWorker(request.getString("workerId"), request.getString("role"))) {
-                throw new IllegalArgumentException("FORBIDDEN");
+            if (runnerType != null) {
+                if (execution == null || execution.runners == null) throw new IllegalArgumentException("RUNNER_DISABLED");
+                response = execution.runners.apply(request, transport, valid);
+            } else if (model) {
+                if (execution == null) throw new IllegalArgumentException("EXECUTION_DISABLED");
+                response = execution.workers.apply(request, transport, valid);
+            } else {
+                if (!config.authorizedWorker(request.getString("workerId"), request.getString("role"))) {
+                    throw new IllegalArgumentException("FORBIDDEN");
+                }
+                response = registry.apply(request, transport, valid).put("requestId", id).put("ok", true);
             }
-            response = registry.apply(request, transport, valid)
-                    .put("protocolVersion", 1)
-                    .put("requestId", id)
-                    .put("ok", true);
             return response;
         } catch (StoreException e) {
-            response = workerError(id, e.code, protocol, runnerType);
+            response = workerError(id, e.code, runnerType);
             return response;
         } catch (IllegalArgumentException e) {
-            response = workerError(id, e.getMessage(), protocol, runnerType);
+            response = workerError(id, e.getMessage(), runnerType);
             return response;
         } catch (Exception e) {
             unexpected = e;
-            response = workerError(id, "INTERNAL_ERROR", protocol, runnerType);
+            response = workerError(id, "INTERNAL_ERROR", runnerType);
             return response;
         } finally {
             WorkerRegistrationLog.outcome(request, response, config, transport, unexpected);
         }
     }
 
-    /**
-     * 组装 worker 侧错误响应：非 runner 请求附带 protocolVersion，
-     * runner 请求同时附带 runnerType 与该家族当前协议版本。
-     *
-     * @param id         requestId，解析失败时为空串
-     * @param code       服务端错误码
-     * @param protocol   请求解析出的协议版本，默认 1
-     * @param runnerType runner 类型；null 表示非 runner 请求
-     * @return 错误响应 JSON
-     */
-    private static JSONObject workerError(String id, String code, int protocol, String runnerType) {
+    private static JSONObject workerError(String id, String code, String runnerType) {
         JSONObject response = error(id, code);
-        if (runnerType == null) {
-            return response.put("protocolVersion", protocol);
-        }
-        return response.put("runnerType", runnerType)
-                .put("protocolVersion", ToolProtocol.VERSION);
+        if (runnerType != null) response.put("runnerType", runnerType);
+        return response;
     }
 
     /**
@@ -607,15 +544,14 @@ public final class HarnessService extends AbstractModule {
     }
 
     /**
-     * 组装 v1 错误响应骨架。
+     * 组装 worker 错误响应骨架。
      *
      * @param id   requestId，无法安全取得时为空串
      * @param code 服务端错误码
-     * @return {@code {protocolVersion:1, requestId, ok:false, errorCode}} 响应
+     * @return {@code {requestId, ok:false, errorCode}} 响应
      */
     public static JSONObject error(String id, String code) {
         return new JSONObject()
-                .put("protocolVersion", 1)
                 .put("requestId", id)
                 .put("ok", false)
                 .put("errorCode", code);
@@ -693,9 +629,9 @@ public final class HarnessService extends AbstractModule {
     /**
      * 组装能力快照，供监控快照与就绪判定使用。
      *
-     * <p>执行启用时汇总模型 worker 与 runner 的注册快照，报告 protocolVersion=3、
+     * <p>执行启用时汇总模型 worker 与 runner 的注册快照，报告
      * runnerTypes、infrastructureReady、runsReady、accepting、execution、capacity 与 files；
-     * 执行未启用时报告 protocolVersion=1、v1 注册表快照、
+     * 执行未启用时报告基础注册表快照、
      * runsReady=false 与 execution=scripted。
      *
      * @return 能力快照 JSON
@@ -711,7 +647,6 @@ public final class HarnessService extends AbstractModule {
             }
             JSONObject result = new JSONObject();
             result.put("service", NAME);
-            result.put("protocolVersion", 3);
             result.put("runnerTypes", execution.runners == null
                     ? new JSONArray() : new JSONArray().put("tool").put("sandbox"));
             result.put("registeredWorkers", all);
@@ -728,7 +663,6 @@ public final class HarnessService extends AbstractModule {
         }
         JSONObject result = new JSONObject();
         result.put("service", NAME);
-        result.put("protocolVersion", 1);
         result.put("registeredWorkers", registry.snapshot());
         result.put("infrastructureReady", registry.ready());
         result.put("runsReady", false);

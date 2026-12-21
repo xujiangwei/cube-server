@@ -26,7 +26,7 @@ public final class ModelProtocol {
     /**
      * 启动时核对全部契约摘要：manifest 逐文件 SHA-256、adapter-profiles 的 spec 摘要。
      *
-     * <p>仅检查本地契约完整性；跨端兼容性由协议版本、schema 与能力声明判断。
+     * <p>仅检查本地契约完整性；跨端交互由 schema 与能力声明校验。
      *
      * @throws IllegalArgumentException EXECUTION/INFERENCE_CONTRACT_DIGEST_MISMATCH、
      *                                  ADAPTER_PROFILE_DIGEST_MISMATCH 或契约读取失败的
@@ -46,13 +46,6 @@ public final class ModelProtocol {
                     throw new IllegalArgumentException("INFERENCE_CONTRACT_DIGEST_MISMATCH");
                 }
             }
-            JSONObject current = StrictJson.object(Contract.resource("inference/adapter-profiles.json"));
-            for (String name : current.keySet()) {
-                JSONObject profile = current.getJSONObject(name);
-                if (!cube.service.harness.store.JdbcRunStore.hash(profile.getJSONObject("spec")).equals(profile.getString("digest"))) {
-                    throw new IllegalArgumentException("ADAPTER_PROFILE_DIGEST_MISMATCH");
-                }
-            }
             JSONObject profiles = StrictJson.object(Contract.resource("execution/adapter-profiles.json"));
             for (String name : profiles.keySet()) {
                 JSONObject p = profiles.getJSONObject(name);
@@ -66,9 +59,7 @@ public final class ModelProtocol {
     }
 
     /**
-     * 严格解析字节并按对应 schema 校验；schema 名前缀决定契约目录。
-     *
-     * <p>model-worker-v3- / model-v3- 前缀查 contracts/inference/，其余查 contracts/execution/。
+     * 严格解析字节并按当前模型执行契约校验。
      *
      * @param schema schema 名（不含目录与 .json 后缀）
      * @param raw    待解析的 JSON 字节
@@ -79,8 +70,7 @@ public final class ModelProtocol {
         try {
             JSONObject v = StrictJson.object(raw);
             Contract.validate(v, StrictJson.object(Contract.resource(
-                    (schema.startsWith("model-worker-v3-") || schema.startsWith("model-v3-") || schema.startsWith("model-worker-v4-") || schema.startsWith("model-v4-") ? "inference" : "execution")
-                            + "/schemas/" + schema + ".json")));
+                    "execution/schemas/" + schema + ".json")));
             return v;
         } catch (java.io.IOException e) {
             throw new IllegalArgumentException("EXECUTION_SCHEMA_MISSING");
@@ -108,7 +98,7 @@ public final class ModelProtocol {
 
     public static JSONObject outcome(String raw, boolean finished, String purpose) {
         JSONObject o = StrictJson.object(raw.getBytes(StandardCharsets.UTF_8));
-        parse(purpose.equals("model.round") ? "model-outcome" : "model-v4-outcome", raw.getBytes(StandardCharsets.UTF_8));
+        parse("model-outcome", raw.getBytes(StandardCharsets.UTF_8));
         Set<String> allowed = new HashSet<>(Arrays.asList("status", "decision", "errorCode", "usage", "audit", "cancellationObserved", "contextSummary"));
         if (!allowed.containsAll(o.keySet()) || !o.has("status") || !o.has("audit") || !o.has("cancellationObserved")) {
             throw new IllegalArgumentException("MODEL_OUTCOME_INVALID");

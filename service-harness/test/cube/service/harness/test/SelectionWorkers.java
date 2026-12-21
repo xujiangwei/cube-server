@@ -52,13 +52,13 @@ final class SelectionWorkers {
                 p.setProperty("worker." + worker + ".model", id);
                 p.setProperty("worker." + worker + ".backend", "selection-unit");
                 JSONObject descriptor = InferenceTest.descriptor().put("model", id).put("nativeTools", id.equals("Baize2"))
-                        .put("adapter", id.equals("Baize2") ? "openai-tools-v2" : "openai-json-v2");
+                        .put("adapter", id.equals("Baize2") ? "openai-tools" : "openai-json");
                 sessions.put(worker, runtime.workers.apply(InferenceTest.envelope(worker, "describe", null).put("descriptor", descriptor), transport++, () -> true).getString("sessionId"));
             }
         }
         if (runtime.runners != null) {
             p.setProperty("worker.selection-runner.role", "runner"); p.setProperty("worker.selection-runner.capacity", "1");
-            runtime.runners.apply(new JSONObject().put("protocolVersion", 1).put("runnerType", "tool")
+            runtime.runners.apply(new JSONObject().put("runnerType", "tool")
                     .put("requestId", RuntimeTest.key()).put("credential", "selection-fixture-token-123456")
                     .put("workerId", "selection-runner").put("instanceId", "selection-runner-instance").put("role", "runner")
                     .put("capabilities", new JSONArray().put("tool.execute")).put("action", "describe")

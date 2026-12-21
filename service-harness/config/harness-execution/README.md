@@ -12,13 +12,13 @@
 
 `/tasks` 的总体上限由租户 `taskLimits` 与请求 `budget` 收紧。默认 24 小时墙钟、6 小时累计活动时间、256 轮、1024 次工具、16 次规划类调用和 32 次摘要。child run 的轮次和工具预留同步计入 Task 账本。并行度由请求 `maxParallel` 指定，范围 1～2。外部 job/session 等待扣除活动时间，墙钟期限持续推进。
 
-Task 的 `task.summary` 使用独立阶段和总体摘要配额。下表的 `contextPolicy.semanticSummary` 管理单 run 历史归档摘要，两个入口各自校验原始来源 digest。任务阶段要求 v4 worker 声明相应能力。完整行为见[长任务执行](../../EXECUTION.md#持久长任务)，迁移与人工运行顺序见[部署](../../BUSINESS-DEPLOYMENT.md#长任务部署与人工运行)。
+Task 的 `task.summary` 使用独立阶段和总体摘要配额。下表的 `contextPolicy.semanticSummary` 管理单 run 历史归档摘要，两个入口各自校验原始来源 digest。任务阶段要求 worker 声明相应能力。完整行为见[长任务执行](../../EXECUTION.md#持久长任务)，迁移与人工运行顺序见[部署](../../BUSINESS-DEPLOYMENT.md#长任务部署与人工运行)。
 
 ## 互动配置
 
 普通执行中补充只需在私有 harness.properties 开启 `interaction.enabled=true`；默认关闭。消息总数默认 128，待采纳数默认 32，配置分别为 `interaction.max.messages` 和 `interaction.max.pending`，后者不得大于前者。初始输入是版本 0，后续有效输入从版本 1 递增；追加不重置原有轮次、工具、修复、费用或时间预算。
 
-需要选项卡提问时，复制模型 JSON 为一个新版本，例如将 Baize2 的版本改为 `3`，在 `generation` 增加 `"structuredInput":true`，并让当前模型引用指向 `Baize2@3`。旧版本文件可保留；同一 ID 有多个版本时更新下文的 current 映射。新 Python 模型单元声明 `structuredInput=true`，Java 只将此模型的作业交给具备该能力的单元；旧 worker 仍可处理未开启该标志的模型。不能仅更新客户端就开启新模型格式。
+需要选项卡提问时，在模型 JSON 的 `generation` 增加 `"structuredInput":true`，发布新的配置修订并更新当前模型引用。Python 模型单元声明 `structuredInput=true`，Java 按此能力派发作业。配置修订的选择规则见下文。
 
 互动任务建议发布独立的执行配置版本，例如在 execution.json 保留其他字段、将 version 改为 `4`，并配置：
 
@@ -28,16 +28,16 @@ Task 的 `task.summary` 使用独立阶段和总体摘要配额。下表的 `con
 
 以上对象替换 `executionLimits`。`maxActiveMillis` 统计排队、处理和对账时间，扣除已持久化的用户输入/审批等待；缺省等于 maxLifetimeMillis。`maxInteractionWaitMillis` 限制每次等待，缺省使用 control.wait.millis；实际等待还受 control.wait.millis 和总期限限制。总期限包括等待，不随重启或追加消息续期。租户 policy.businessLimits.maxLifetimeMillis 必须允许所需总期限，否则取较小值；初始租户模板也需同步配置，修改模板不会改写已初始化租户。
 
-基础补充、结构化提问和固定业务流程可以分别配置。旧 CompletionGuard 默认不支持目标调整，会返回 WORKFLOW_INTERACTION_UNSUPPORTED；配套 WorkflowGuard 已支持按最新输入版本重新规划查询及后续步骤。固定业务要求和授权继续生效。安装与人工运行顺序集中见 [部署指南](../../BUSINESS-DEPLOYMENT.md)。
+基础补充、结构化提问和固定业务流程可以分别配置。CompletionGuard 通过 `supportsInteraction()` 声明目标调整能力，配套 WorkflowGuard 支持按最新输入修订重新规划查询及后续步骤。固定业务要求和授权继续生效。安装与人工运行顺序集中见 [部署指南](../../BUSINESS-DEPLOYMENT.md)。
 
-默认 `execution.json` 修订号为 `4`，上下文参数如下；旧固定配置缺省时保持原行为：
+默认 `execution.json` 修订号为 `4`，上下文参数见下表。
 
 | 字段 | 默认模板值 | 行为 |
 | --- | --- | --- |
 | `contextPolicy.taskState` | `true` | 注入原始用户输入引用、确认事实、查询路线、错误纠正、读取会话、待决依赖及剩余预算；工具内容作为 user 数据 |
 | `contextPolicy.evidenceAdjustment` | `true` | 在原模型轮次内根据确认错误、信息缺口和证据冲突调整行动；要求 taskState=true，缺省 false；不增加工具、权限、轮次或独立规划调用 |
 | `contextPolicy.adaptiveHistory` | `true` | 预算充足时保留全部历史，压力下逐组归档；保留最新完整组、当前回读会话、未消费游标及引用依赖闭包 |
-| `contextPolicy.historyWindow` | 模板省略 | 仅旧策略使用固定近期组数；adaptiveHistory=true 时由预算选择取代它 |
+| `contextPolicy.historyWindow` | 模板省略 | adaptiveHistory=false 时指定近期完整组数；adaptiveHistory=true 时按预算选择 |
 | `contextPolicy.compressionTriggerPercent` | `80` | 输入达到可用预算的 80% 后开始压缩，需同时设置目标百分比并启用 adaptiveHistory |
 | `contextPolicy.compressionTargetPercent` | `60` | 压向可用预算的 60%；不可达时恢复首个满足硬预算的候选并标记 targetUnreachable，保留有效正文 |
 | `contextPolicy.repairReserveTokens` / `repairReserveBytes` | `1024` / `2048` | 独立预留格式修复的计数单位和字节空间；字节模式下前者也是保守估算单位 |
@@ -60,9 +60,9 @@ Java 按与 Python 一致的 `openai-wire-v1` 结构计量实际模型输入，w
 
 关闭 evidenceAdjustment 可比较既有推进策略；两组都保留修复后的错误投影和相同观测。不要同时切换历史压缩、语义摘要、模型或固定流程再把结果归因于本开关。当前总执行上限是轮次、工具数、修复数和期限，加上每次上下文/wire 上限；实际 token 用量另计，未实现任务总 token/金额硬准入。缺测不作零成本。比较与冻结方法见[评测方案](../../TRACE.md)。
 
-通用模型须在 Java ModelProfile 和 Python `model` 配置中显式指定 `nativeTools`。`false` 对应 `openai-json-v2`，`true` 对应 `openai-tools-v2`；模型名称仅用于身份/路由。Java `ModelProfiles.model(name,nativeTools,contextTokens)` 支持显式能力。旧 Baize/Baize2 节点保留兼容默认；未知模型省略能力时拒绝启动，能力与固定请求冲突时拒绝执行。
+通用模型须在 Java ModelProfile 和 Python `model` 配置中显式指定 `nativeTools`。`false` 对应 `openai-json`，`true` 对应 `openai-tools`；模型名称仅用于身份/路由。Java `ModelProfiles.model(name,nativeTools,contextTokens)` 支持显式能力。所有部署模型均显式声明能力，省略时拒绝启动，能力与固定请求冲突时拒绝执行。
 
-默认 Baize/Baize2 继续使用 `transport-bytes-v1`，snapshot 的 `budgetMeasurement.accuracy=estimated`；没有随包交付已验证的远端 tokenizer/聊天模板资产。需要精确计数时，在私有 Java `libs/` 安装实现 `ModelBudgets.Counter` 的可信类，通过 `model.token.counter.classes` 注册；使用独立版本的 tokenizer/template 描述符，将预算版本设为 `model-tokens-v1`。计数器必须精确匹配模型、adapter、tokenizer 资产及聊天模板版本，分别计算完整上下文和实际推理 wire（含工具定义、模板帧和修复提示），不能只对 JSON 序列化文本分词。没有或有多个匹配计数器时拒绝；字节上限独立保留。此 SPI 不构成任何实际模型的 tokenizer 认证，实际 usage 仍由 Java 推理账本结算。
+默认 Baize/Baize2 继续使用 `transport-bytes`，snapshot 的 `budgetMeasurement.accuracy=estimated`；没有随包交付已验证的远端 tokenizer/聊天模板资产。需要精确计数时，在私有 Java `libs/` 安装实现 `ModelBudgets.Counter` 的可信类，通过 `model.token.counter.classes` 注册；使用独立版本的 tokenizer/template 描述符，将预算版本设为 `model-tokens-v1`。计数器必须精确匹配模型、adapter、tokenizer 资产及聊天模板版本，分别计算完整上下文和实际推理 wire（含工具定义、模板帧和修复提示），不能只对 JSON 序列化文本分词。没有或有多个匹配计数器时拒绝；字节上限独立保留。此 SPI 不构成任何实际模型的 tokenizer 认证，实际 usage 仍由 Java 推理账本结算。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -101,11 +101,11 @@ POST `/harness/v1/runs` 示例：
 
 单版本 ID 可省略映射；多版本未声明当前版本时启动失败，不按版本字符串大小猜测。明确传 `名称@版本` 可选择其他已发布版本。
 
-`toolSetVersion` 属于各 runtime 文件：resources 使用 `resource-tools-v1`，可信执行器使用 `broker-tools` 或 `sandbox-tools`。`execution.json` 的 requiredCapabilities 由所选模型与执行器共同满足。在线推理上下文使用 `transport-bytes-v1`，scripted 夹具使用 `full-json-bytes-v1`。
+`toolSetVersion` 属于各 runtime 文件：resources 使用 `resource-tools-v1`，可信执行器使用 `broker-tools` 或 `sandbox-tools`。`execution.json` 的 requiredCapabilities 由所选模型与执行器共同满足。在线推理上下文使用 `transport-bytes`，scripted 夹具使用 `full-json-bytes-v1`。
 
 原生工具名称可在模型配置的 generation 内选 `"toolNameStyle":"readable-v1"`，例如将 Baize2 的 generation 保持原字段并补入此项。省略或 `hashed-v1` 保留已有哈希别名。readable-v1 由真实工具名的合法字符前缀和摘要组成，最长 59 字符，历史 assistant/tool 配对使用同一映射；工具授权名与参数契约不变。该项属于服务端固定的 ModelProfile，不能放到 Python 节点配置或用户输入中覆盖。
 
-启用前升级全部可能接到该逻辑模型任务的 Python model worker（model_adapter.py），逐节点 drain、对账并重启。再复制模型配置为新的文件和 version，添加 toolNameStyle，并按 activeVersions/defaults 规则发布；不原地修改旧版本。旧 worker 不识别可读映射且不会自动拒绝此配置，混合版本不能开启。原配置继续可选，旧 run 使用固定快照。先以小任务验证，再用同一冻结任务集比较；可读名称的质量收益以真实评测为准。
+修改 `toolNameStyle` 时发布新的模型配置修订，并按 activeVersions/defaults 规则选择。运行中的任务使用创建时固定的配置快照。可读名称的质量收益使用同一冻结任务集评测。
 
 模型无健康在线节点时创建返回 HTTP 503 / MODEL_NOT_READY，必需 runner 或 provider 未就绪时返回 HTTP 503 / RUNTIME_NOT_READY；健康节点容量已满仍允许排队，不自动替换模型。相同幂等请求优先返回原受理快照，不受后续配置、授权或节点状态变化影响；不同选择使用同一键返回 HTTP 409。`/capabilities.runsReady` 表示存在可接单的就绪组合，具体选择以目录和创建校验为准。
 

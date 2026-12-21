@@ -46,7 +46,7 @@ def generate(python_root):
         runtime=dict(type="string", enum=["trusted-python-v1"])))
     descriptor['properties']['waitProtocol'] = dict(type='string', enum=['provider-await-v1'])
     descriptor['properties']['fileEnvironments'] = dict(type='array', items=environment, maxItems=16)
-    common = dict(protocolVersion=dict(type="integer", enum=[1]), runnerType=dict(type="string", enum=["tool"]), action=ident, requestId=ident,
+    common = dict(runnerType=dict(type="string", enum=["tool"]), action=ident, requestId=ident,
         credential=text(256), workerId=ident, instanceId=ident, role=dict(type="string", enum=["runner"]),
         capabilities=dict(type="array", items=dict(type="string", enum=["tool.execute"]), minItems=1, maxItems=1),
         sessionId=ident, healthy=boolean)
@@ -66,12 +66,12 @@ def generate(python_root):
         if action != "describe":
             required.append("sessionId")
         branches.append(obj(properties, required + list(extra)))
-    success = obj(dict(protocolVersion=dict(type="integer", enum=[1]), runnerType=dict(type="string", enum=["tool"]), requestId=text(128), ok=dict(type="boolean", enum=[True]),
+    success = obj(dict(runnerType=dict(type="string", enum=["tool"]), requestId=text(128), ok=dict(type="boolean", enum=[True]),
         sessionId=ident, leaseMillis=integer, registered=boolean, ready=boolean, cancellations=dict(type="array", items=digest,maxItems=64),
         job=job, dataJson=text(65536), status=text(32), resultHash=digest, actualFinished=boolean,
         cleanup=dict(type="array",items=obj(dict(jobId=digest,jobHash=digest,runtimeId=ident,resultHash=digest)),maxItems=32)),
-        ["protocolVersion", "runnerType", "requestId", "ok", "sessionId", "leaseMillis", "registered", "ready", "cancellations"])
-    error = obj(dict(protocolVersion=dict(type="integer", enum=[1]), runnerType=dict(type="string", enum=["tool"]), requestId=text(128), ok=dict(type="boolean", enum=[False]), errorCode=text(128)))
+        ["runnerType", "requestId", "ok", "sessionId", "leaseMillis", "registered", "ready", "cancellations"])
+    error = obj(dict(runnerType=dict(type="string", enum=["tool"]), requestId=text(128), ok=dict(type="boolean", enum=[False]), errorCode=text(128)))
     schemas = {"runner-request": dict(oneOf=branches), "runner-response": dict(oneOf=[success,error]), "runner-job": job, "runner-report": report}
     files = {"schemas/" + k + ".json": raw(dict(v, **{"$schema": "http://json-schema.org/draft-07/schema#"})) for k,v in schemas.items()}
     files["manifest.json"] = raw({k: hashlib.sha256(v).hexdigest() for k,v in files.items()})

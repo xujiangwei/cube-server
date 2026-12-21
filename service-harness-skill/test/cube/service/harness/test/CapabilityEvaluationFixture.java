@@ -84,18 +84,18 @@ public final class CapabilityEvaluationFixture {
         headers.put("signer", "evaluation").put("signature", Base64.getEncoder().encodeToString(signature.sign()));
         String business = admin.handle(identity, HarnessAction.PublishRelease, headers, zip).getString("digest");
         CommonToolsTest.releases.put("business", business);
-        profiles.publish(T, ModelProfiles.model("Baize").put("version", "1"));
-        profiles.publish(T, ModelProfiles.model("Baize2"));
+        profiles.publish(T, ModelProfiles.model("Baize", false, 40960).put("version", "1"));
+        profiles.publish(T, ModelProfiles.model("Baize2", true, 65536));
         JSONObject task = task("1", business, "Baize", 4096).put("id", "evaluation").put("runtime", ref("trusted-cpu"))
                 .put("skillReleases", new JSONArray(CommonToolsTest.releases.values())).put("toolSetVersion", "broker-tools")
                 .put("requiredCapabilities", new JSONArray().put("resources").put("resource_decisions").put("tool.execute"));
-        task.getJSONObject("contextPolicy").put("budgetVersion", "transport-bytes-v1").put("maxInputBytes", 48000).put("outputReserve", 2048);
+        task.getJSONObject("contextPolicy").put("budgetVersion", "transport-bytes").put("maxInputBytes", 48000).put("outputReserve", 2048);
         task.getJSONObject("executionLimits").put("maxRepairs", 2);
         profiles.publish(T, task);
         profiles.bind(T, "task", "evaluation", "evaluation@1", 0);
         Path deployment = root.resolve("server-evaluation");
         profiles.configure(p, T, task, deployment);
-        Files.write(deployment.resolve("Baize2.json"), bytes(ModelProfiles.model("Baize2").toString()));
+        Files.write(deployment.resolve("Baize2.json"), bytes(ModelProfiles.model("Baize2", true, 65536).toString()));
         p.setProperty("evaluation.media.url", endpoint);
         p.setProperty("execution.permissions", String.join(",", TEST_PERMISSIONS));
         p.setProperty("execution.tenant.templates", templateDirectory().toString());

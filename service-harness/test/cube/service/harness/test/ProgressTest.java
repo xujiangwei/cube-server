@@ -167,8 +167,8 @@ public final class ProgressTest {
     static void budgets() throws Exception {
         JSONObject model=ModelProfiles.model("generic-json",false,20000);
         RuntimeSupport.validate("model-profile",model);
-        check(model.getString("adapter").equals("openai-json-v2"),"generic JSON adapter");
-        invalid(()->ModelProfiles.model("implicit-unknown"));
+        check(model.getString("adapter").equals("openai-json"),"generic JSON adapter");
+        invalid(()->ModelProfiles.model("invalid-context",false,0));
         JSONObject pin=new JSONObject().put("model",model).put("execution",new JSONObject().put("contextPolicy",new JSONObject()
                 .put("maxInputBytes",500).put("finalWireGuard",true)));
         JSONObject wire=new JSONObject().put("max_tokens",10).put("messages",new JSONArray());

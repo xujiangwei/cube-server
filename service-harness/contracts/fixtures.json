@@ -2,73 +2,61 @@
   {
     "name": "worker-register",
     "schema": "worker-request",
-    "raw": "{\"protocolVersion\":1,\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"]}",
+    "raw": "{\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"]}",
     "expected": "OK"
-  },
-  {
-    "name": "worker-version",
-    "schema": "worker-request",
-    "raw": "{\"protocolVersion\":2,\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"]}",
-    "expected": "SCHEMA_INVALID"
   },
   {
     "name": "worker-role",
     "schema": "worker-request",
-    "raw": "{\"protocolVersion\":1,\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"AIGC\",\"capabilities\":[\"scripted.echo\"]}",
+    "raw": "{\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"AIGC\",\"capabilities\":[\"scripted.echo\"]}",
     "expected": "SCHEMA_INVALID"
   },
   {
     "name": "unknown-field",
     "schema": "worker-request",
-    "raw": "{\"protocolVersion\":1,\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"],\"grant\":\"arbitrary\"}",
-    "expected": "SCHEMA_INVALID"
-  },
-  {
-    "name": "missing-protocolVersion",
-    "schema": "worker-request",
-    "raw": "{\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"]}",
+    "raw": "{\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"],\"grant\":\"arbitrary\"}",
     "expected": "SCHEMA_INVALID"
   },
   {
     "name": "missing-action",
     "schema": "worker-request",
-    "raw": "{\"protocolVersion\":1,\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"]}",
+    "raw": "{\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"]}",
     "expected": "SCHEMA_INVALID"
   },
   {
     "name": "missing-requestId",
     "schema": "worker-request",
-    "raw": "{\"protocolVersion\":1,\"action\":\"register\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"]}",
+    "raw": "{\"action\":\"register\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"]}",
     "expected": "SCHEMA_INVALID"
   },
   {
     "name": "missing-credential",
     "schema": "worker-request",
-    "raw": "{\"protocolVersion\":1,\"action\":\"register\",\"requestId\":\"req-1\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"]}",
+    "raw": "{\"action\":\"register\",\"requestId\":\"req-1\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"]}",
     "expected": "SCHEMA_INVALID"
   },
   {
     "name": "missing-workerId",
     "schema": "worker-request",
-    "raw": "{\"protocolVersion\":1,\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"]}",
+    "raw": "{\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"]}",
     "expected": "SCHEMA_INVALID"
   },
   {
     "name": "missing-instanceId",
     "schema": "worker-request",
-    "raw": "{\"protocolVersion\":1,\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"]}",
+    "raw": "{\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"]}",
     "expected": "SCHEMA_INVALID"
   },
   {
     "name": "missing-role",
     "schema": "worker-request",
-    "raw": "{\"protocolVersion\":1,\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"capabilities\":[\"scripted.echo\"]}",
+    "raw": "{\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"capabilities\":[\"scripted.echo\"]}",
     "expected": "SCHEMA_INVALID"
   },
   {
     "name": "missing-capabilities",
     "schema": "worker-request",
-    "raw": "{\"protocolVersion\":1,\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\"}",
+    "raw": "{\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\"}",
     "expected": "SCHEMA_INVALID"
   },
   {
@@ -260,32 +248,26 @@
   {
     "name": "heartbeat-no-session",
     "schema": "worker-request",
-    "raw": "{\"protocolVersion\":1,\"action\":\"heartbeat\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"]}",
+    "raw": "{\"action\":\"heartbeat\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"]}",
     "expected": "SCHEMA_INVALID"
   },
   {
     "name": "register-with-session",
     "schema": "worker-request",
-    "raw": "{\"protocolVersion\":1,\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"],\"sessionId\":\"stale\"}",
+    "raw": "{\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"],\"sessionId\":\"stale\"}",
     "expected": "SCHEMA_INVALID"
   },
   {
     "name": "echo-no-payload",
     "schema": "worker-request",
-    "raw": "{\"protocolVersion\":1,\"action\":\"echo\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"],\"sessionId\":\"s1\"}",
+    "raw": "{\"action\":\"echo\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"],\"sessionId\":\"s1\"}",
     "expected": "SCHEMA_INVALID"
   },
   {
     "name": "heartbeat",
     "schema": "worker-request",
-    "raw": "{\"protocolVersion\":1,\"action\":\"heartbeat\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"],\"sessionId\":\"s1\"}",
+    "raw": "{\"action\":\"heartbeat\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"],\"sessionId\":\"s1\"}",
     "expected": "OK"
-  },
-  {
-    "name": "bool-version",
-    "schema": "worker-request",
-    "raw": "{\"protocolVersion\":true,\"action\":\"register\",\"requestId\":\"req-1\",\"credential\":\"fixture-only\",\"workerId\":\"model-1\",\"instanceId\":\"instance-1\",\"role\":\"model\",\"capabilities\":[\"scripted.echo\"]}",
-    "expected": "SCHEMA_INVALID"
   },
   {
     "name": "missing-final-text",

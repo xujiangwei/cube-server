@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Cube Harness task execution",
-    "version": "2"
+    "version": "1.0.0"
   },
   "paths": {
     "/harness/v1/runs": {
@@ -328,7 +328,7 @@
     },
     "/harness/v1/capabilities": {
       "get": {
-        "summary": "Protocol 2, model units, health and physical/effective capacity",
+        "summary": "Model units, health and physical/effective capacity",
         "responses": {
           "200": {
             "description": "Enabled execution diagnostics"

@@ -15,12 +15,12 @@ def array(items, maximum=64): return dict(type='array', items=items, maxItems=ma
 identity = dict(type='string', minLength=1, maxLength=128, pattern=r'^[A-Za-z0-9_.:-]+$')
 integer = dict(type='integer', minimum=0, maximum=9007199254740991)
 schemas = {}
-schemas['worker-request'] = obj(dict(protocolVersion=dict(type='integer',enum=[1]), action=dict(type='string',enum=['register','heartbeat','echo','drain','unregister']),requestId=identity,credential=text(1024),workerId=identity,instanceId=identity,role=dict(type='string',enum=['model','runner']),capabilities=array(dict(type='string',enum=['scripted.echo'])),sessionId=text(128),payload=obj(dict(text=dict(type='string',maxLength=8192)))),['protocolVersion','action','requestId','credential','workerId','instanceId','role','capabilities'])
-schemas['worker-response'] = obj(dict(protocolVersion=dict(type='integer',enum=[1]),requestId=dict(type='string',maxLength=128),ok=dict(type='boolean'),errorCode=dict(type='string',maxLength=128),sessionId=dict(type='string',maxLength=128),leaseMillis=integer,registered=dict(type='boolean'),ready=dict(type='boolean'),payload=obj(dict(text=dict(type='string',maxLength=8192)))),['protocolVersion','requestId','ok'])
+schemas['worker-request'] = obj(dict(action=dict(type='string',enum=['register','heartbeat','echo','drain','unregister']),requestId=identity,credential=text(1024),workerId=identity,instanceId=identity,role=dict(type='string',enum=['model','runner']),capabilities=array(dict(type='string',enum=['scripted.echo'])),sessionId=text(128),payload=obj(dict(text=dict(type='string',maxLength=8192)))),['action','requestId','credential','workerId','instanceId','role','capabilities'])
+schemas['worker-response'] = obj(dict(requestId=dict(type='string',maxLength=128),ok=dict(type='boolean'),errorCode=dict(type='string',maxLength=128),sessionId=dict(type='string',maxLength=128),leaseMillis=integer,registered=dict(type='boolean'),ready=dict(type='boolean'),payload=obj(dict(text=dict(type='string',maxLength=8192)))),['requestId','ok'])
 selector=dict(type='string',minLength=1,maxLength=257,pattern=r'^[A-Za-z0-9_.:-]+(@[A-Za-z0-9_.:-]+)?$')
 skill_name=dict(type='string',minLength=1,maxLength=128,pattern=r'^[a-z][a-z0-9_.-]*/[a-z][a-z0-9_.-]*$')
 schemas['create-run'] = obj(dict(input=obj(dict(instruction=text(32768),attachmentIds=array(identity,16))),model=selector,runtime=selector,skills=array(skill_name)),['input'])
-schemas['create-run']['properties'].update(parentRunId=identity, newConversation=dict(type='boolean',enum=[True]),
+schemas['create-run']['properties'].update(taskId=identity, subgoalId=identity, parentRunId=identity, newConversation=dict(type='boolean',enum=[True]),
     conversationId=identity, conversationInstructions=dict(type='string',maxLength=4096))
 option = obj(dict(id=identity,label=text(256),description=dict(type='string',maxLength=1024)),['id','label'])
 question = obj(dict(questionId=identity,prompt=text(4096),options=dict(type='array',items=option,maxItems=8),allowFreeText=dict(type='boolean')))
@@ -42,9 +42,11 @@ schemas['input-complete'] = obj(dict(sha256=dict(type='string',pattern='^[a-f0-9
 schemas['feedback'] = obj(dict(rating=dict(type='string',enum=['positive','negative']),reason=dict(type='string',maxLength=4096)),['rating'])
 schemas['error'] = obj(dict(errorCode=text(128),requestId=identity,retryable=dict(type='boolean')))
 schemas['model-decision'] = obj(dict(kind=dict(type='string',enum=['final','tool_calls','need_input']),text=dict(type='string',maxLength=65536),calls=array(obj(dict(proposalId=identity,tool=identity,argumentsJson=text(65536))),16),question=dict(type='string',maxLength=4096)),['kind'])
-schemas['run-snapshot'] = obj(dict(runId=identity,version=integer,eventSeq=integer,state=dict(type='string',enum=['queued','running','waiting_input','waiting_approval','cancelling','reconciling','succeeded','failed','cancelled','timed_out']),executionSettlement=dict(type='string',enum=['pending','confirmed','unknown']),executionProfileVersion=identity))
+schemas['run-snapshot'] = obj(dict(runId=identity,version=integer,eventSeq=integer,state=dict(type='string',enum=['queued','running','waiting_input','waiting_approval','cancelling','reconciling','succeeded','failed','cancelled','timed_out','waiting_external','task_control']),executionSettlement=dict(type='string',enum=['pending','confirmed','unknown']),executionProfileVersion=identity))
 schemas['run-snapshot']['properties'].update(inputRevision=integer,appliedInputRevision=integer,
     conversationId=identity,conversationSequence=integer)
+schemas['run-snapshot']['properties'].update(taskId=identity, subgoalId=identity,
+    planVersion=dict(type='integer', minimum=0, maximum=1000000000))
 profile_ref=obj(dict(id=identity,version=identity))
 selected_skill=obj(dict(name=skill_name,version=identity,digest=dict(type='string',pattern='^[a-f0-9]{64}$')))
 schemas['selection']=obj(dict(model=profile_ref,runtime=profile_ref,skills=array(selected_skill),tools=array(identity,4096)))
@@ -77,7 +79,7 @@ schemas['worker-request']={'oneOf':branches}
 response=schemas['worker-response']['properties']
 success={k:v for k,v in response.items() if k!='errorCode'}
 success['ok']=dict(type='boolean',enum=[True])
-failure={k:response[k] for k in ['protocolVersion','requestId','ok','errorCode']}
+failure={k:response[k] for k in ['requestId','ok','errorCode']}
 failure['ok']=dict(type='boolean',enum=[False])
 schemas['worker-response']={'oneOf':[obj(success,[k for k in success if k!='payload']),obj(failure)]}
 decision=schemas['model-decision']['properties']
@@ -89,7 +91,7 @@ schemas['model-decision']={'oneOf':[
 ]}
 paths = {}
 worker_view=obj(dict(workerId=identity,instanceId=identity,role=dict(type='string',enum=['model','runner']),registered=dict(type='boolean'),ready=dict(type='boolean'),capabilities=array(dict(type='string',enum=['scripted.echo']))))
-schemas['capabilities-response']=obj(dict(service=dict(type='string',enum=['Harness']),protocolVersion=dict(type='integer',enum=[1]),registeredWorkers=array(worker_view),infrastructureReady=dict(type='boolean'),runsReady=dict(type='boolean',enum=[False]),execution=dict(type='string',enum=['scripted'])))
+schemas['capabilities-response']=obj(dict(service=dict(type='string',enum=['Harness']),registeredWorkers=array(worker_view),infrastructureReady=dict(type='boolean'),runsReady=dict(type='boolean',enum=[False]),execution=dict(type='string',enum=['scripted'])))
 schemas['health-response']=obj(dict(service=dict(type='string',enum=['Harness']),ready=dict(type='boolean'),runsReady=dict(type='boolean',enum=[False])))
 def endpoint(path, method, schema=None, status='503', summary='Requires the corresponding Harness capability'):
     operation={'summary':summary,'security':[{'HarnessBearer':[]}], 'responses':{'401':{'description':'Unauthorized'},'403':{'description':'Forbidden'},'400':{'description':'Invalid request'},status:{'description':'Harness capability response' if status=='200' else 'Capability not ready'}}}
@@ -158,9 +160,8 @@ for path,method,schema,status in [
 openapi=dict(openapi='3.1.0',info=dict(title='Cube Harness',version='1.0.0'),paths=paths,components=dict(securitySchemes={'HarnessBearer':dict(type='http',scheme='bearer')},schemas=schemas))
 fixtures=[]
 def fixture(name,schema,value,expected,raw=False):fixtures.append(dict(name=name,schema=schema,raw=value if raw else json.dumps(value,ensure_ascii=False,separators=(',',':')),expected=expected))
-worker=dict(protocolVersion=1,action='register',requestId='req-1',credential='fixture-only',workerId='model-1',instanceId='instance-1',role='model',capabilities=['scripted.echo'])
+worker=dict(action='register',requestId='req-1',credential='fixture-only',workerId='model-1',instanceId='instance-1',role='model',capabilities=['scripted.echo'])
 fixture('worker-register','worker-request',worker,'OK')
-fixture('worker-version','worker-request',dict(worker,protocolVersion=2),'SCHEMA_INVALID')
 fixture('worker-role','worker-request',dict(worker,role='AIGC'),'SCHEMA_INVALID')
 fixture('unknown-field','worker-request',dict(worker,grant='arbitrary'),'SCHEMA_INVALID')
 for key in worker:fixture('missing-'+key,'worker-request',{k:v for k,v in worker.items() if k!=key},'SCHEMA_INVALID')
@@ -190,7 +191,6 @@ for name,value,expected in [
     ('register-with-session',dict(worker,sessionId='stale'),'SCHEMA_INVALID'),
     ('echo-no-payload',dict(worker,action='echo',sessionId='s1'),'SCHEMA_INVALID'),
     ('heartbeat',dict(worker,action='heartbeat',sessionId='s1'),'OK'),
-    ('bool-version',dict(worker,protocolVersion=True),'SCHEMA_INVALID')
 ]:fixture(name,'worker-request',value,expected)
 for name,value,expected in [
     ('missing-final-text',dict(kind='final'),'SCHEMA_INVALID'),
@@ -206,11 +206,13 @@ for root in roots:
     (root/'schemas').mkdir(parents=True,exist_ok=True)
     for removed in ('profile',):
         (root/'schemas'/f'{removed}.json').unlink(missing_ok=True)
-    for name,value in schemas.items():(root/'schemas'/f'{name}.json').write_text(json.dumps(dict(value,**{'$schema':'http://json-schema.org/draft-07/schema#'}),ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    (root/'openapi.json').write_text(json.dumps(openapi,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    (root/'fixtures.json').write_text(json.dumps(fixtures,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    for name, value in schemas.items():
+        content = json.dumps(dict(value, **{'$schema': 'http://json-schema.org/draft-07/schema#'}), ensure_ascii=False, indent=2) + '\n'
+        (root / 'schemas' / f'{name}.json').write_bytes(content.encode('utf-8'))
+    (root / 'openapi.json').write_bytes((json.dumps(openapi, ensure_ascii=False, indent=2) + '\n').encode('utf-8'))
+    (root / 'fixtures.json').write_bytes((json.dumps(fixtures, ensure_ascii=False, indent=2) + '\n').encode('utf-8'))
     # Each capability family owns its own digest index.
     files=[root/'fixtures.json', root/'openapi.json'] + sorted((root/'schemas').glob('*.json'))
     manifest={str(p.relative_to(root)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
-    (root/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
+    (root / 'manifest.json').write_bytes((json.dumps(manifest, indent=2) + '\n').encode('utf-8'))
 print('Created mirrored schemas, OpenAPI and',len(fixtures),'fixtures')

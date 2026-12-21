@@ -227,7 +227,6 @@ def main():
         duplicate = client()
         expect_error(duplicate.connect, "DUPLICATE_WORKER")
         duplicate.close()
-        expect_error(lambda: model.request("heartbeat", protocolVersion=2), "PROTOCOL_MISMATCH")
         expect_error(lambda: model.request("heartbeat", sessionId="old-session"), "STALE_SESSION")
         old = model.session_id
         model.close()

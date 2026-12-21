@@ -99,6 +99,27 @@ public final class ContractTest {
             }
             check(outcome.equals(f.getString("expected")), f.getString("name") + ": " + outcome);
         }
+        // 模型 worker 的当前契约允许多个独立阶段，重复能力必须被拒绝。
+        JSONObject model = InferenceTest.envelope("model-contract", "describe", null)
+                .put("descriptor", InferenceTest.descriptor())
+                .put("capabilities", new JSONArray().put("model.round").put("model.task-plan")
+                        .put("model.task-replan").put("model.task-review").put("model.task-summary"));
+        cube.service.harness.execution.ModelProtocol.parse("model-worker-request", model.toString().getBytes(StandardCharsets.UTF_8));
+        model.getJSONArray("capabilities").put(1, "model.round");
+        try {
+            cube.service.harness.execution.ModelProtocol.parse("model-worker-request", model.toString().getBytes(StandardCharsets.UTF_8));
+            throw new AssertionError("duplicate model capability accepted");
+        } catch (IllegalArgumentException expected) {
+            check(expected.getMessage().equals("SCHEMA_INVALID"), "duplicate capability error");
+        }
+        JSONObject uniqueNumbers = new JSONObject().put("type", "array").put("uniqueItems", true)
+                .put("items", new JSONObject().put("type", "number"));
+        try {
+            Contract.validate(new JSONArray().put(1).put(1.0), uniqueNumbers);
+            throw new AssertionError("equivalent JSON numbers accepted as unique");
+        } catch (IllegalArgumentException expected) {
+            check(expected.getMessage().equals("SCHEMA_INVALID"), "numeric uniqueness error");
+        }
         // 注册状态机：同一请求在另一实例/连接上重复注册返回 DUPLICATE_WORKER。
         WorkerRegistry registry = new WorkerRegistry(1000);
         JSONObject request = new JSONObject(fixtures.getJSONObject(0).getString("raw"));

@@ -25,8 +25,7 @@ import static cube.service.harness.store.JdbcRunStore.*;
  * <p>作业经有界队列（256）进入持久化派发；Runner 领取后先落本地 journal 再请求
  * durable accepted，传输重送不增加 attempt。撤销（revoke）与取消
  * （cancel_requested）只记录义务，不替代物理执行证据；queued 作业尚未到达
- * worker、无副作用，可直接终结。broker_protocol 的 5/6 整数编码仅用于
- * 既有任务账本的存储兼容，不是公开的 Runner 版本。
+ * worker、无副作用，可直接终结。broker_protocol 使用整数编码保存 Runner 类型。
  */
 public final class ToolJobStore {
     /**
@@ -67,8 +66,6 @@ public final class ToolJobStore {
         lock = mysql ? " FOR UPDATE" : "";
         external = new ExternalExecutionStore(store, mysql);
     }
-
-    // 保持既有任务账本上的整数编码稳定。它不是公开的 Runner 版本。
 
     /**
      * 把 Runner 类型映射为任务账本的整数存储编码。

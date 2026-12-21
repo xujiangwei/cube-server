@@ -99,7 +99,7 @@ public final class ModelBudgets {
      * @return 非字节预算 tokenizer 返回 {@code true}。
      */
     public boolean exact(JSONObject model) {
-        return !Arrays.asList("transport-bytes-v1", "utf8-bytes-v1").contains(model.getJSONObject("tokenizer").getString("id"));
+        return !Arrays.asList("transport-bytes", "utf8-bytes-v1").contains(model.getJSONObject("tokenizer").getString("id"));
     }
 
     /**
@@ -198,7 +198,7 @@ public final class ModelBudgets {
         JSONObject model = pin.getJSONObject("model");
         JSONObject policy = ExecutionProfiles.execution(pin).getJSONObject("contextPolicy");
         if (!exact(model) && !policy.optBoolean("finalWireGuard", false)) {
-            return; // 兼容旧的固定 run。
+            return;
         }
         int bytes = JdbcRunStore.canonical(wire).getBytes(StandardCharsets.UTF_8).length;
         long tokens = exact(model) ? count(model, wire, true)

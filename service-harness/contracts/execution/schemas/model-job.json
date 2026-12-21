@@ -37,7 +37,7 @@
     },
     "requestJson": {
       "type": "string",
-      "maxLength": 65536
+      "maxLength": 262144
     },
     "workerId": {
       "type": "string",
@@ -59,8 +59,28 @@
     },
     "model": {
       "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_.:-]+$"
+    },
+    "purpose": {
+      "type": "string",
       "enum": [
-        "scripted"
+        "model.round",
+        "task.plan",
+        "task.replan",
+        "task.review",
+        "task.summary"
+      ]
+    },
+    "requiredCapability": {
+      "type": "string",
+      "enum": [
+        "model.round",
+        "model.task-plan",
+        "model.task-replan",
+        "model.task-review",
+        "model.task-summary"
       ]
     }
   },
@@ -76,7 +96,9 @@
     "workerId",
     "instanceId",
     "sessionId",
-    "model"
+    "model",
+    "purpose",
+    "requiredCapability"
   ],
   "additionalProperties": false,
   "$schema": "http://json-schema.org/draft-07/schema#"

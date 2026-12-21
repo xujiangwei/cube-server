@@ -3,12 +3,6 @@
     {
       "type": "object",
       "properties": {
-        "protocolVersion": {
-          "type": "integer",
-          "enum": [
-            2
-          ]
-        },
         "requestId": {
           "type": "string",
           "minLength": 1,
@@ -43,11 +37,16 @@
           "items": {
             "type": "string",
             "enum": [
-              "model.round"
+              "model.round",
+              "model.task-plan",
+              "model.task-replan",
+              "model.task-review",
+              "model.task-summary"
             ]
           },
           "minItems": 1,
-          "maxItems": 1
+          "maxItems": 5,
+          "uniqueItems": true
         },
         "action": {
           "type": "string",
@@ -60,12 +59,6 @@
           "properties": {
             "model": {
               "type": "string",
-              "enum": [
-                "scripted"
-              ]
-            },
-            "backendId": {
-              "type": "string",
               "minLength": 1,
               "maxLength": 128,
               "pattern": "^[A-Za-z0-9_.:-]+$"
@@ -73,13 +66,10 @@
             "adapter": {
               "type": "string",
               "enum": [
-                "scripted-v1"
+                "scripted",
+                "openai-json",
+                "openai-tools"
               ]
-            },
-            "capacity": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 32
             },
             "nativeTools": {
               "type": "boolean"
@@ -93,24 +83,47 @@
             "budget": {
               "type": "string",
               "enum": [
-                "transport-bytes-v1"
+                "transport-bytes"
               ]
+            },
+            "structuredInput": {
+              "type": "boolean"
+            },
+            "backendId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            },
+            "capacity": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            },
+            "maxInputBytes": {
+              "type": "integer",
+              "minimum": 4096,
+              "maximum": 262144
+            },
+            "maxWireBytes": {
+              "type": "integer",
+              "minimum": 4096,
+              "maximum": 262144
             }
           },
           "required": [
             "model",
-            "backendId",
             "adapter",
-            "capacity",
             "nativeTools",
             "cancellation",
-            "budget"
+            "budget",
+            "maxInputBytes",
+            "maxWireBytes"
           ],
           "additionalProperties": false
         }
       },
       "required": [
-        "protocolVersion",
         "requestId",
         "credential",
         "workerId",
@@ -125,12 +138,6 @@
     {
       "type": "object",
       "properties": {
-        "protocolVersion": {
-          "type": "integer",
-          "enum": [
-            2
-          ]
-        },
         "requestId": {
           "type": "string",
           "minLength": 1,
@@ -165,11 +172,16 @@
           "items": {
             "type": "string",
             "enum": [
-              "model.round"
+              "model.round",
+              "model.task-plan",
+              "model.task-replan",
+              "model.task-review",
+              "model.task-summary"
             ]
           },
           "minItems": 1,
-          "maxItems": 1
+          "maxItems": 5,
+          "uniqueItems": true
         },
         "action": {
           "type": "string",
@@ -188,7 +200,6 @@
         }
       },
       "required": [
-        "protocolVersion",
         "requestId",
         "credential",
         "workerId",
@@ -204,12 +215,6 @@
     {
       "type": "object",
       "properties": {
-        "protocolVersion": {
-          "type": "integer",
-          "enum": [
-            2
-          ]
-        },
         "requestId": {
           "type": "string",
           "minLength": 1,
@@ -244,11 +249,16 @@
           "items": {
             "type": "string",
             "enum": [
-              "model.round"
+              "model.round",
+              "model.task-plan",
+              "model.task-replan",
+              "model.task-review",
+              "model.task-summary"
             ]
           },
           "minItems": 1,
-          "maxItems": 1
+          "maxItems": 5,
+          "uniqueItems": true
         },
         "action": {
           "type": "string",
@@ -267,7 +277,6 @@
         }
       },
       "required": [
-        "protocolVersion",
         "requestId",
         "credential",
         "workerId",
@@ -283,12 +292,6 @@
     {
       "type": "object",
       "properties": {
-        "protocolVersion": {
-          "type": "integer",
-          "enum": [
-            2
-          ]
-        },
         "requestId": {
           "type": "string",
           "minLength": 1,
@@ -323,11 +326,16 @@
           "items": {
             "type": "string",
             "enum": [
-              "model.round"
+              "model.round",
+              "model.task-plan",
+              "model.task-replan",
+              "model.task-review",
+              "model.task-summary"
             ]
           },
           "minItems": 1,
-          "maxItems": 1
+          "maxItems": 5,
+          "uniqueItems": true
         },
         "action": {
           "type": "string",
@@ -346,7 +354,6 @@
         }
       },
       "required": [
-        "protocolVersion",
         "requestId",
         "credential",
         "workerId",
@@ -362,12 +369,6 @@
     {
       "type": "object",
       "properties": {
-        "protocolVersion": {
-          "type": "integer",
-          "enum": [
-            2
-          ]
-        },
         "requestId": {
           "type": "string",
           "minLength": 1,
@@ -402,11 +403,16 @@
           "items": {
             "type": "string",
             "enum": [
-              "model.round"
+              "model.round",
+              "model.task-plan",
+              "model.task-replan",
+              "model.task-review",
+              "model.task-summary"
             ]
           },
           "minItems": 1,
-          "maxItems": 1
+          "maxItems": 5,
+          "uniqueItems": true
         },
         "action": {
           "type": "string",
@@ -425,7 +431,6 @@
         }
       },
       "required": [
-        "protocolVersion",
         "requestId",
         "credential",
         "workerId",
@@ -441,12 +446,6 @@
     {
       "type": "object",
       "properties": {
-        "protocolVersion": {
-          "type": "integer",
-          "enum": [
-            2
-          ]
-        },
         "requestId": {
           "type": "string",
           "minLength": 1,
@@ -481,11 +480,16 @@
           "items": {
             "type": "string",
             "enum": [
-              "model.round"
+              "model.round",
+              "model.task-plan",
+              "model.task-replan",
+              "model.task-review",
+              "model.task-summary"
             ]
           },
           "minItems": 1,
-          "maxItems": 1
+          "maxItems": 5,
+          "uniqueItems": true
         },
         "action": {
           "type": "string",
@@ -538,7 +542,6 @@
         }
       },
       "required": [
-        "protocolVersion",
         "requestId",
         "credential",
         "workerId",
@@ -555,12 +558,6 @@
     {
       "type": "object",
       "properties": {
-        "protocolVersion": {
-          "type": "integer",
-          "enum": [
-            2
-          ]
-        },
         "requestId": {
           "type": "string",
           "minLength": 1,
@@ -595,11 +592,16 @@
           "items": {
             "type": "string",
             "enum": [
-              "model.round"
+              "model.round",
+              "model.task-plan",
+              "model.task-replan",
+              "model.task-review",
+              "model.task-summary"
             ]
           },
           "minItems": 1,
-          "maxItems": 1
+          "maxItems": 5,
+          "uniqueItems": true
         },
         "action": {
           "type": "string",
@@ -618,7 +620,6 @@
         }
       },
       "required": [
-        "protocolVersion",
         "requestId",
         "credential",
         "workerId",
@@ -628,6 +629,314 @@
         "action",
         "sessionId",
         "healthy"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "credential": {
+          "type": "string",
+          "minLength": 24,
+          "maxLength": 512
+        },
+        "workerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "instanceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "model"
+          ]
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "model.round",
+              "model.task-plan",
+              "model.task-replan",
+              "model.task-review",
+              "model.task-summary"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 5,
+          "uniqueItems": true
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "inference_submit"
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "healthy": {
+          "type": "boolean"
+        },
+        "jobId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "jobInstanceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "wireAttempt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "requestHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "requestJson": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 262144
+        }
+      },
+      "required": [
+        "requestId",
+        "credential",
+        "workerId",
+        "instanceId",
+        "role",
+        "capabilities",
+        "action",
+        "sessionId",
+        "healthy",
+        "jobId",
+        "jobInstanceId",
+        "wireAttempt",
+        "requestHash",
+        "requestJson"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "credential": {
+          "type": "string",
+          "minLength": 24,
+          "maxLength": 512
+        },
+        "workerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "instanceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "model"
+          ]
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "model.round",
+              "model.task-plan",
+              "model.task-replan",
+              "model.task-review",
+              "model.task-summary"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 5,
+          "uniqueItems": true
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "inference_poll"
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "healthy": {
+          "type": "boolean"
+        },
+        "jobId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "jobInstanceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "wireAttempt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "after": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096
+        }
+      },
+      "required": [
+        "requestId",
+        "credential",
+        "workerId",
+        "instanceId",
+        "role",
+        "capabilities",
+        "action",
+        "sessionId",
+        "healthy",
+        "jobId",
+        "jobInstanceId",
+        "wireAttempt",
+        "after"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "credential": {
+          "type": "string",
+          "minLength": 24,
+          "maxLength": 512
+        },
+        "workerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "instanceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "model"
+          ]
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "model.round",
+              "model.task-plan",
+              "model.task-replan",
+              "model.task-review",
+              "model.task-summary"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 5,
+          "uniqueItems": true
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "inference_cancel"
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "healthy": {
+          "type": "boolean"
+        },
+        "jobId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "jobInstanceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "wireAttempt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "after": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096
+        }
+      },
+      "required": [
+        "requestId",
+        "credential",
+        "workerId",
+        "instanceId",
+        "role",
+        "capabilities",
+        "action",
+        "sessionId",
+        "healthy",
+        "jobId",
+        "jobInstanceId",
+        "wireAttempt",
+        "after"
       ],
       "additionalProperties": false
     }

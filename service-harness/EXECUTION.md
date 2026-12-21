@@ -8,7 +8,7 @@
 客户端 → dispatcher REST → Cell SHM → Harness
   → 事务创建 run / 固定配置 / 组装上下文 / 保存 round intent
   → Python model worker 适配 messages、tools 和决策格式
-  → Cell v3 → Java InferenceGateway
+  → Cell → Java InferenceGateway
       → type=unit：同 JVM CompletionProvider / AIGCService → 模型 Unit
       → type=openai：Java 调用配置的 OpenAI 兼容 HTTP 服务
   → Java 保存推理结果、增量事件和实际 usage
@@ -22,10 +22,10 @@ Python model worker 不直接连接模型 HTTP、不加载模型权重；模型�
 
 | 模型定义 | adapter | 决策方式 |
 | --- | --- | --- |
-| Baize | `openai-json-v2` | 工具/schema 放入提示，模型输出严格 JSON |
-| Baize2 | `openai-tools-v2` | 使用原生工具，校验函数别名、参数及配对历史 |
+| Baize | `openai-json` | 工具/schema 放入提示，模型输出严格 JSON |
+| Baize2 | `openai-tools` | 使用原生工具，校验函数别名、参数及配对历史 |
 
-其他模型按 ModelProfile 的 adapter/nativeTools 和后端实际能力匹配。格式修复同时受模型单轮上限与 服务器累计修复预算限制。`transport-bytes-v1` 是传输字节预算，实际模型 token 用量另行记录；`offline-adapter` 表示离线适配验证。
+其他模型按 ModelProfile 的 adapter/nativeTools 和后端实际能力匹配。格式修复同时受模型单轮上限与 服务器累计修复预算限制。`transport-bytes` 是传输字节预算，实际模型 token 用量另行记录；`offline-adapter` 表示离线适配验证。
 
 模型名称不推断通用模型的工具能力。新增模型明确配置 nativeTools、adapter、上下文窗口及对应 Python 节点能力；不匹配时拒绝执行。模型计数扩展和估算标记见[执行配置](config/harness-execution/README.md)，当前发布模板仍为字节估算。
 
@@ -56,12 +56,12 @@ flowchart LR
 
 | 阶段 | worker 能力 | 输出 |
 | --- | --- | --- |
-| `task.plan` | `model.task-plan-v1` | 版本、子目标、依赖、验收条件、能力和预算建议 |
-| `task.replan` | `model.task-replan-v1` | 基础版本、变更操作、原因、下一批子目标和恢复动作 |
-| `task.review` | `model.task-review-v1` | 满足条件、缺失证据、引用及下一动作 |
-| `task.summary` | `model.task-summary-v1` | 来源 digest、进展、决策、未决事项和原始证据引用 |
+| `task.plan` | `model.task-plan` | 版本、子目标、依赖、验收条件、能力和预算建议 |
+| `task.replan` | `model.task-replan` | 基础版本、变更操作、原因、下一批子目标和恢复动作 |
+| `task.review` | `model.task-review` | 满足条件、缺失证据、引用及下一动作 |
+| `task.summary` | `model.task-summary` | 来源 digest、进展、决策、未决事项和原始证据引用 |
 
-阶段调用复用 `InferenceGateway`、模型 profile、backend 容量和 worker 调度。模型 worker v4 支持这些阶段和 `model.round`，同一 JVM 可以接入多个同角色单元。v3 worker 保留单 run 执行能力。managed Task 准入要求匹配模型具备全部任务阶段能力，缺少时返回 `TASK_PLANNING_CAPABILITY_UNAVAILABLE`。
+阶段调用复用 `InferenceGateway`、模型 profile、backend 容量和 worker 调度。模型 worker 支持这些阶段和 `model.round`，同一 JVM 可以接入多个同角色单元。managed Task 准入要求匹配模型具备全部任务阶段能力，缺少时返回 `TASK_PLANNING_CAPABILITY_UNAVAILABLE`。
 
 ### 预算与有界恢复
 
@@ -117,7 +117,7 @@ run 受理、补充输入、恢复、审批、取消及主要模型和工具回�
 
 run 租约为十秒；正在执行的步骤由独立线程每两秒续租，覆盖远程数据库访问、上下文组装和工具执行期间的等待。续租仍验证数据库时间、owner 和 fence，已过期或被其他 JVM 接管的租约不能复活。未执行步骤时不持续续租；扫描推进失败会记录限频的 runId/errorCode 诊断日志。此租约独立于 Python worker 的 `lease.millis`。
 
-Cell v3 的 `inference_submit/poll/cancel` 绑定 job、原 worker 实例、wireAttempt 和请求摘要。同 attempt 同摘要复用已有记录，异摘要冲突；增量事件按 cursor 分页，追平后读取最终结果。此通道不提供独立推理 HTTP 接口。
+Cell 的 `inference_submit/poll/cancel` 绑定 job、原 worker 实例、wireAttempt 和请求摘要。同 attempt 同摘要复用已有记录，异摘要冲突；增量事件按 cursor 分页，追平后读取最终结果。此通道不提供独立推理 HTTP 接口。
 
 超时、取消、断连或 Completion.fail/release 不能证明物理推理结束。无法确认时记录 unknown，保留物理容量并禁止自动发起替代推理。Java 重启时未确认的发送窗口同样隔离；`inference.node.id` 必须部署实例唯一且重启后稳定。未派发的 queued 推理可以安全取消。
 

@@ -1,4 +1,4 @@
-"""Generate shared managed-task schemas and capability-routed worker v4 contracts."""
+"""Generate shared managed-task schemas."""
 import argparse
 import hashlib
 import json
@@ -8,8 +8,8 @@ from generate_execution_contracts import ID, enum, integer, obj
 
 ROOT = Path(__file__).resolve().parents[1]
 PURPOSES = ("task.plan", "task.replan", "task.review", "task.summary")
-CAPABILITIES = ("model.round", "model.task-plan-v1", "model.task-replan-v1",
-                "model.task-review-v1", "model.task-summary-v1")
+CAPABILITIES = ("model.round", "model.task-plan", "model.task-replan",
+                "model.task-review", "model.task-summary")
 
 
 def raw(value):
@@ -77,35 +77,6 @@ def generate(python_root):
         recoveryAttempts=integer(0, 10**9), deadlineAt=integer(0, 9007199254740991), completion=dict(type="object"),
         lastError=dict(type="object"), parentTaskId=ID, createdAt=integer(0, 9007199254740991), updatedAt=integer(0, 9007199254740991)),
         ["taskId", "state", "mode", "version", "eventSeq", "goal", "inputRevision", "plannedInputRevision", "planVersion", "plan", "subgoals", "runs", "budget", "usage", "waiting", "activeChildren", "maxParallel", "recoveryAttempts", "deadlineAt", "completion", "createdAt", "updatedAt"])
-    # Existing inference v3 remains byte-for-byte compatible.
-    v3 = ROOT / "contracts/inference/schemas"
-    request = json.loads((v3 / "model-worker-v3-request.json").read_text())
-    response = json.loads((v3 / "model-worker-v3-response.json").read_text())
-    job = json.loads((v3 / "model-v3-job.json").read_text())
-    descriptor = json.loads((v3 / "model-v3-descriptor.json").read_text())
-    descriptor["properties"]["adapter"] = enum("scripted-v1", "openai-json-v2", "openai-tools-v2")
-    descriptor["properties"].update(backendId=ID, capacity=integer(1, 32), maxInputBytes=integer(4096, 262144),
-                                      maxWireBytes=integer(4096, 262144))
-    descriptor["required"] += ["maxInputBytes", "maxWireBytes"]
-    job["properties"].update(purpose=enum("model.round", *PURPOSES),
-        requiredCapability=enum(*CAPABILITIES), requestJson=dict(type="string", maxLength=262144))
-    job["required"] += ["purpose", "requiredCapability"]
-    for branch in request["oneOf"]:
-        p = branch["properties"]
-        p["protocolVersion"] = dict(type="integer", enum=[4])
-        p["capabilities"] = dict(type="array", items=enum(*CAPABILITIES), minItems=1, maxItems=5, uniqueItems=True)
-        if "descriptor" in p:
-            p["descriptor"] = descriptor
-        if "requestJson" in p:
-            p["requestJson"]["maxLength"] = 262144
-    for branch in response["oneOf"]:
-        branch["properties"]["protocolVersion"] = dict(type="integer", enum=[4])
-        if "job" in branch["properties"]:
-            branch["properties"]["job"] = job
-    phase_outcome = json.loads((ROOT / "contracts/execution/schemas/model-outcome.json").read_text())
-    phase_outcome["properties"]["decision"] = dict(type="object")
-    extra = {"model-worker-v4-request": request, "model-worker-v4-response": response,
-             "model-v4-job": job, "model-v4-descriptor": descriptor, "model-v4-outcome": phase_outcome}
     base_schemas = {}
     for name in ("create-run", "run-snapshot", "tenant-policy", "execution-profile"):
         path = ROOT / "contracts/schemas" / (name + ".json")
@@ -127,14 +98,6 @@ def generate(python_root):
         (base / "schemas").mkdir(parents=True, exist_ok=True)
         for name, value in schemas.items():
             (base / "schemas" / (name + ".json")).write_bytes(raw(value))
-        manifest_path = base / "inference/manifest.json"
-        manifest = json.loads(manifest_path.read_text())
-        for name, value in extra.items():
-            filename = "schemas/" + name + ".json"
-            content = raw(value)
-            (base / "inference" / filename).write_bytes(content)
-            manifest[filename] = hashlib.sha256(content).hexdigest()
-        manifest_path.write_bytes(raw(manifest))
         root_manifest = json.loads((base / "manifest.json").read_text())
         for path in sorted((base / "schemas").glob("*.json")):
             filename = "schemas/" + path.name

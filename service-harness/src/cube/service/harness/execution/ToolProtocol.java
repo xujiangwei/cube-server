@@ -20,8 +20,8 @@ import java.io.IOException;
  * <ul>
  *   <li>契约资源按 runner 家族目录组织：{@code runner-tool} 与 {@code runner-sandbox}，
  *       与 Python 侧 {@code contracts/} 逐字节镜像；</li>
- *   <li>通信兼容性由协议版本、消息 schema 和能力声明决定；
- *       {@link #verify()} 仅核对本地契约文件完整性，不读取或记录源码/构建摘要；</li>
+ *   <li>通信使用当前消息 schema 和能力声明校验。
+ *       {@link #verify()} 核对本地契约文件完整性。</li>
  *   <li>{@link #parse} 校验所有跨进程线报（runner-job/runner-report/sandbox-receipt 等），
  *       线报格式不合法由契约校验直接拒绝；</li>
  *   <li>错误码约定：{@code RUNNER_TYPE_INVALID}（未知 runner 类型）、
@@ -30,11 +30,6 @@ import java.io.IOException;
  * </ul>
  */
 public final class ToolProtocol {
-    /**
-     * tool/sandbox 请求与响应的当前协议版本。
-     */
-    public static final int VERSION = 1;
-
     /**
      * 通用工具 runner 类型标识，对应契约目录 runner-tool。
      */

@@ -27,7 +27,7 @@ import static cube.service.harness.store.JdbcRunStore.*;
  *
  * <p>推理调用记录（harness_inference）在派发前落库，发送窗口内崩溃也不会导致重发；
  * worker 对物理完成与 usage 的断言一律忽略，只有 Java 后端证据可以结算。
- * 与模型作业（harness_model_job）按 execution_protocol=3 绑定，同一 attempt 重复提交
+ * 与模型作业（harness_model_job）按模型作业身份绑定，同一 attempt 重复提交
  * 按 request_hash 幂等回放，摘要不同返回冲突。
  */
 public final class InferenceStore {
@@ -101,14 +101,14 @@ public final class InferenceStore {
     }
 
     /**
-     * 读取并校验模型作业行：worker/实例身份与 execution_protocol=3 必须匹配。
+     * 读取并校验模型作业行：worker/实例身份必须匹配，scripted 作业禁止调用推理网关。
      *
      * @param c        事务连接
      * @param job      作业 ID
      * @param worker   声明归属的 worker ID
      * @param instance 声明归属的实例 ID
      * @return 匹配的 harness_model_job 行
-     * @throws StoreException JOB_EVIDENCE_MISMATCH：作业不存在、worker/实例不匹配或协议版本不是 3
+     * @throws StoreException JOB_EVIDENCE_MISMATCH 作业不存在、worker/实例不匹配或模型为 scripted
      */
     private JSONObject job(Connection c, String job, String worker, String instance)
             throws Exception {
@@ -116,7 +116,7 @@ public final class InferenceStore {
         if (j == null
                 || !worker.equals(j.optString("worker_id"))
                 || !instance.equals(j.optString("instance_id"))
-                || (j.getInt("execution_protocol") < 3 || j.getString("model_id").equals("scripted"))) {
+                || j.getString("model_id").equals("scripted")) {
             throw new StoreException("JOB_EVIDENCE_MISMATCH");
         }
         return j;
@@ -284,7 +284,7 @@ public final class InferenceStore {
     /**
      * 派发前提交预留：发送窗口内崩溃绝不会造成重发。
      *
-     * <p>在行锁保护下统计 backend 物理占用（未结束的推理记录加 execution_protocol=2 的
+     * <p>在行锁保护下统计 backend 物理占用（未结束的推理记录加 scripted 直接执行的
      * 模型作业），达到 capacity 即拒绝；作业或推理已请求取消时直接置为
      * MODEL_NOT_DISPATCHED 结束；否则原子抢占为 dispatched。
      *
@@ -319,7 +319,7 @@ public final class InferenceStore {
                             first(
                                     rows(
                                             c,
-                                            "SELECT COUNT(*) AS n FROM harness_model_job WHERE backend_id=? AND execution_protocol=2 AND status<>'queued' AND actual_finished=0",
+                                            "SELECT COUNT(*) AS n FROM harness_model_job WHERE backend_id=? AND model_id='scripted' AND status<>'queued' AND actual_finished=0",
                                             backend))
                                     .getInt("n");
                     if (occupied >= b.getInt("capacity")) {

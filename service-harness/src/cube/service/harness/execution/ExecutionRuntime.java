@@ -57,7 +57,7 @@ public final class ExecutionRuntime implements AutoCloseable {
     public final TaskCoordinator taskCoordinator;
 
     /**
-     * Java 推理网关：Cell v3 推理受理、派发与 usage 账本。
+     * Java 推理网关：Cell 推理受理、派发与 usage 账本。
      */
     public final InferenceGateway inference;
 
@@ -328,7 +328,7 @@ public final class ExecutionRuntime implements AutoCloseable {
         if (tasks.active(identity.tenant) >= maxActive) throw new StoreException("HARNESS_BUSY");
         Set<String> ready = new HashSet<>();
         for (JSONObject model : deployment.list("model")) {
-            if (workers.ready(model, new HashSet<>(Arrays.asList("model.task-plan-v1", "model.task-replan-v1", "model.task-review-v1", "model.task-summary-v1"))))
+            if (workers.ready(model, new HashSet<>(Arrays.asList("model.task-plan", "model.task-replan", "model.task-review", "model.task-summary"))))
                 ready.add(model.getString("id") + "@" + model.getString("version"));
         }
         JSONArray readyRunners = runners == null ? new JSONArray() : runners.snapshot();

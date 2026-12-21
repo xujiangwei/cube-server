@@ -18,7 +18,7 @@ import static cube.service.harness.test.RuntimeTest.*;
 
 /**
  * 推理网关离线集成测试：真实 JDBC 推理账本与 Java HTTP 解码，推理硬件以夹具
- * 模拟；属 执行编排的推理链路（Cell v3 inference_submit/poll/cancel），
+ * 模拟；属 执行编排的推理链路（Cell inference_submit/poll/cancel），
  * 底层为一次性 sqlite 存储库。
  *
  * <p>覆盖跨语言 canonical 摘要向量、共享物理容量
@@ -57,7 +57,7 @@ public final class InferenceTest {
     }
 
     /**
-     * 构造 protocolVersion=3 的推理信封；session 非空时附带会话标识。
+     * 构造推理信封；session 非空时附带会话标识。
      *
      * @param worker worker 标识
      * @param action 协议动作
@@ -65,7 +65,7 @@ public final class InferenceTest {
      * @return 信封 JSON
      */
     static JSONObject envelope(String worker, String action, String session) {
-        JSONObject e = ExecutionTest.envelope(worker, "i" + worker, action).put("protocolVersion", 3);
+        JSONObject e = ExecutionTest.envelope(worker, "i" + worker, action);
         if (session != null) {
             e.put("sessionId", session);
         }
@@ -73,11 +73,12 @@ public final class InferenceTest {
     }
 
     /**
-     * @return openai-json-v2 adapter 的 Baize 模型描述符
+     * @return openai-json adapter 的 Baize 模型描述符
      */
     static JSONObject descriptor() {
-        return new JSONObject().put("model", "Baize").put("adapter", "openai-json-v2").put("nativeTools", false)
-                .put("cancellation", "observe-only").put("budget", "transport-bytes-v1");
+        return new JSONObject().put("model", "Baize").put("adapter", "openai-json").put("nativeTools", false)
+                .put("cancellation", "observe-only").put("budget", "transport-bytes")
+                .put("maxInputBytes", 262144).put("maxWireBytes", 262144);
     }
 
     /**
@@ -163,9 +164,8 @@ public final class InferenceTest {
         check(JdbcRunStore.canonical(vector.getJSONObject("value")).equals(vector.getString("canonical")),
                 "Cross-language canonical digest vector failed");
         ExecutionTest.prepare(Files.createTempDirectory("harness-inference-"), System.getProperty("inference.test.config", ""));
-        JSONObject model = ModelProfiles.model("Baize");
+        JSONObject model = ModelProfiles.model("Baize", false, 40960);
         check(!model.has("schemaVersion"), "Generated profile still requires schemaVersion");
-        ProfileRegistry.validateDefinition(RuntimeSupport.copy(model).put("schemaVersion", 3));
         model.getJSONObject("generation").put("toolNameStyle", "readable-v1");
         ProfileRegistry.validateDefinition(model);
         JSONObject invalidStyle = RuntimeSupport.copy(model);
@@ -173,27 +173,30 @@ public final class InferenceTest {
         invalid(() -> ProfileRegistry.validateDefinition(invalidStyle));
         invalid(() -> ProfileRegistry.validateDefinition(RuntimeSupport.copy(model).put("schemaVersion", 1)));
         invalid(() -> ProfileRegistry.validateDefinition(RuntimeSupport.copy(model).put("schemaVersion", 2)));
+        invalid(() -> ProfileRegistry.validateDefinition(RuntimeSupport.copy(model).put("schemaVersion", 3)));
         invalid(() -> ProfileRegistry.validateDefinition(RuntimeSupport.copy(model).put("schemaVersion", 4)));
         invalid(() -> ProfileRegistry.validateDefinition(RuntimeSupport.copy(model).put("schemaVersion", "3")));
         check(!model.has("adapterDigest") && !model.getJSONObject("tokenizer").has("digest")
                 && !model.getJSONObject("template").has("digest"), "Generated profile still requires digests");
-        // Legacy configured digests are ignored by validation and actual job routing.
-        model.put("adapterDigest", "obsolete-adapter");
-        model.getJSONObject("tokenizer").put("digest", "obsolete-tokenizer");
-        model.getJSONObject("template").put("digest", "obsolete-template");
+        invalid(() -> ProfileRegistry.validateDefinition(RuntimeSupport.copy(model).put("adapterDigest", "obsolete-adapter")));
+        JSONObject tokenizerDigest = RuntimeSupport.copy(model);
+        tokenizerDigest.getJSONObject("tokenizer").put("digest", "obsolete-tokenizer");
+        invalid(() -> ProfileRegistry.validateDefinition(tokenizerDigest));
+        JSONObject templateDigest = RuntimeSupport.copy(model);
+        templateDigest.getJSONObject("template").put("digest", "obsolete-template");
+        invalid(() -> ProfileRegistry.validateDefinition(templateDigest));
         profiles.publish(T, model);
         JSONObject task = task("2", release, "Baize", 1024).put("schemaVersion", 2)
                 .put("executionLimits", new JSONObject().put("maxRounds", 8).put("maxTools", 16).put("maxRepairs", 1).put("maxLifetimeMillis", 60000));
         task.getJSONObject("model").put("version", "2");
-        task.getJSONObject("contextPolicy").put("budgetVersion", "transport-bytes-v1").put("maxInputBytes", 48000);
+        task.getJSONObject("contextPolicy").put("budgetVersion", "transport-bytes").put("maxInputBytes", 48000);
         task.getJSONObject("contextPolicy").put("finalWireGuard", true);
         profiles.publish(T, task);
         profiles.bind(T, "task", "task", "task@2", 1);
         ModelJobStore jobs = new ModelJobStore(store, config.mysql());
         InferenceStore ledger = new InferenceStore(store, config.mysql());
-        jobs.backend("legacy", ExecutionTest.descriptor("legacy"), 1);
-        jobs.backend("legacy", new JSONObject().put("backendId", "legacy").put("type", "unit"), 1);
-        jobs.backend("legacy", ExecutionTest.descriptor("legacy"), 1);
+        jobs.backend("identity-check", ExecutionTest.descriptor("identity-check"), 1);
+        fail("BACKEND_IDENTITY_CONFLICT", () -> jobs.backend("identity-check", new JSONObject().put("backendId", "identity-check").put("type", "unit"), 1));
         Properties p = new Properties();
         for (String worker : Arrays.asList("a", "b")) {
             p.setProperty("worker." + worker + ".role", "model");
@@ -207,7 +210,7 @@ public final class InferenceTest {
             ModelDispatcher dispatcher = new ModelDispatcher(jobs, p, 60000, gateway);
             for (JSONObject unsupported : Arrays.asList(
                     descriptor().put("nativeTools", true),
-                    descriptor().put("adapter", "scripted-v1"),
+                    descriptor().put("adapter", "scripted"),
                     descriptor().put("cancellation", "interrupt"),
                     descriptor().put("budget", "unknown"))) {
                 try {
@@ -284,7 +287,7 @@ public final class InferenceTest {
                 coordinator.step(a.getString("runId"));
             }
             check(store.read(T, S, a.getString("runId")).getJSONObject("snapshot").getString("state").equals("succeeded"),
-                    "v3 coordinator failed");
+                    "coordinator failed");
             check(sharedOccupancy(jobs) == 0, "Finished inference leaked capacity");
             fail("INVALID_INFERENCE_CURSOR", () -> ledger.page(a.getString("jobId"), "a", "ia", 1, 1, false));
             // 模拟 JVM 在持久 claim 之后、调用提供方之前崩溃。
@@ -321,7 +324,7 @@ public final class InferenceTest {
             profiles.bind(T, "task", "task", "task@3", profiles.bindingVersion(T, "task"));
             String structuredRun = ExecutionTest.create("structured choice routing");
             coordinator.step(structuredRun);
-            JSONObject oldDescriptor = descriptor().put("backendId", "shared").put("protocolVersion", 3);
+            JSONObject oldDescriptor = descriptor().put("backendId", "shared");
             check(jobs.poll("old-format", "old-instance", "old-session", oldDescriptor, 1, true) == null,
                     "Legacy worker received structured input request");
             JSONObject structuredJob = jobs.poll("new-format", "new-instance", "new-session",
@@ -330,7 +333,7 @@ public final class InferenceTest {
                     && new JSONObject(structuredJob.getString("requestJson")).getJSONObject("generation").getBoolean("structuredInput"),
                     "Capable worker could not claim structured input request");
         }
-        pass("Cell v3 dispatch, separate processing slots, shared inference capacity, idempotency, foreign identity, unknown quarantine, late completion and authoritative usage");
+        pass("Cell dispatch, separate processing slots, shared inference capacity, idempotency, foreign identity, unknown quarantine, late completion and authoritative usage");
     }
 
     /**
@@ -487,11 +490,11 @@ public final class InferenceTest {
         if (args.length == 2 && args[0].equals("prepare")) {
             ExecutionTest.prepare(Files.createDirectory(java.nio.file.Paths.get(args[1])), "");
             for (String name : Arrays.asList("Baize", "Baize2")) {
-                profiles.publish(T, ModelProfiles.model(name));
+                profiles.publish(T, ModelProfiles.model(name, name.equals("Baize2"), name.equals("Baize") ? 40960 : 65536));
                 JSONObject t = task("2", release, name, 1024).put("id", "inference-" + name).put("schemaVersion", 2)
                         .put("executionLimits", new JSONObject().put("maxRounds", 8).put("maxTools", 16).put("maxRepairs", 1).put("maxLifetimeMillis", 60000));
                 t.getJSONObject("model").put("version", "2");
-                t.getJSONObject("contextPolicy").put("budgetVersion", "transport-bytes-v1").put("maxInputBytes", 48000);
+                t.getJSONObject("contextPolicy").put("budgetVersion", "transport-bytes").put("maxInputBytes", 48000);
                 profiles.publish(T, t);
                 profiles.bind(T, "task", "inference-" + name, "inference-" + name + "@2", 0);
                 profiles.configure(new Properties(), T, t, root.resolve("server-" + name));
@@ -591,8 +594,8 @@ public final class InferenceTest {
             // Python worker 可忙于处理响应而物理推理空闲；同一模型在另一后端必须保留可执行槽。
             try (Connection c = config.connect(); Statement s = c.createStatement()) {
                 s.execute("INSERT INTO harness_run (run_id,tenant,subject_id,profile_version,state,version,event_seq,owner_id,fence,lease_until,execution_settlement,usage_settlement,created_at,updated_at) VALUES ('capacity-run','tenant','subject','profile','running',1,1,NULL,0,0,'pending','settled',1,1)");
-                s.execute("INSERT INTO harness_model_job (job_id,run_id,tenant,subject_id,round_id,attempt,origin_fence,intent_hash,model_id,profile_digest,request_hash,request_json,backend_id,worker_id,instance_id,session_id,status,actual_finished,cancel_requested,created_at,execution_protocol) "
-                        + "VALUES ('capacity-job','capacity-run','tenant','subject','round',1,1,'intent','Baize2','profile','request','{}','shared','relay-c','irelay-c','session','assigned',0,0,1,3)");
+                s.execute("INSERT INTO harness_model_job (job_id,run_id,tenant,subject_id,round_id,attempt,origin_fence,intent_hash,model_id,profile_digest,request_hash,request_json,backend_id,worker_id,instance_id,session_id,status,actual_finished,cancel_requested,created_at) "
+                        + "VALUES ('capacity-job','capacity-run','tenant','subject','round',1,1,'intent','Baize2','profile','request','{}','shared','relay-c','irelay-c','session','assigned',0,0,1)");
             }
             capacity = dispatcher.capacity();
             check(capacity.getInt("available") == 2 && capacity.getInt("executableConcurrency") == 2,

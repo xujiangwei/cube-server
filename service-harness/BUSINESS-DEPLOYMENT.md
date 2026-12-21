@@ -7,14 +7,14 @@
 Task 的依赖图、规划、跨 run 预算与验收契约见[执行能力](EXECUTION.md#持久长任务)。持久调度与资源工具可独立部署，业务长作业另安装具体适配器。
 
 1. 在 JDK 8 下构建并成套更新 `cube-common-3.0.jar`、`cube-dispatcher-3.0.jar`、`cube-service-harness-3.0.jar`。按现有发布方式放入 common/dispatcher/Harness 各自目录，保留私有配置与数据库。需要业务 guard 时同时更新扩展 JAR，旧 guard 可继承 `checkTask` 默认实现。共享数据库的写入 JVM 使用匹配版本。
-2. 部署更新的 `config/harness-execution/`、`config/harness-tenant/`、主属性模板和完整 Python Harness 节点包，包含 `harness/contracts/`。将模型配置设为 `protocolVersion: 4`，`maxWireBytes: 262144`。逐单元保留独立 workerId、实例身份、runtimeDir、journal 和租约，Java 为每个 worker 配置 model/backend/容量。一个 service-harness JVM 可接多个 model 和 Runner 单元。
+2. 部署更新的 `config/harness-execution/`、`config/harness-tenant/`、主属性模板和完整 Python Harness 节点包，包含 `harness/contracts/`。模型配置显式声明 `nativeTools`，设置 `maxWireBytes: 262144`。逐单元保留独立 workerId、实例身份、runtimeDir、journal 和租约，Java 为每个 worker 配置 model/backend/容量。一个 service-harness JVM 可接多个 model 和 Runner 单元。
 3. 启动 Java，StoreBootstrap 自动完成 SQLite/MySQL 加性结构迁移与旧 run 的 `single-run` 投影。已有租户用包含 `runtime.tenant`、`runtime.actor` 的私有配置执行下列命令，expectedPolicyBindingVersion 取当前 `policy/default` 绑定版本。新策略保留原权限、技能和业务配额。新租户使用当前 default.json。需要收紧总体预算时发布调整过的 taskLimits。
 
    ```powershell
    java -cp "libs/*;cellets/*" cube.service.harness.runtime.RuntimeAdmin C:/private/harness.properties enable-tasks 3
    ```
 
-4. 启动 Python 节点，核对 model.round 及 model.task-plan-v1、model.task-replan-v1、model.task-review-v1、model.task-summary-v1 能力、健康与实际可用容量。旧 v3 单元可继续承载单 run。启动更新后的 `harness/client/server.py` 并在客户端选择长任务模式。
+4. 启动 Python 节点，核对 model.round 及 model.task-plan、model.task-replan、model.task-review、model.task-summary 能力、健康与实际可用容量。启动更新后的 `harness/client/server.py` 并在客户端选择长任务模式。
 5. 需要长外部操作时安装受信 `ExternalExecutionProvider` 实现，或继承平台 `UnitGatewayProvider` 连接具体 UnitGateway。按 [TOOLS.md](TOOLS.md#持久外部作业与会话)配置 broker.providers 及私有参数，在获准技能工具中声明 executionMode。适配器负责实际 Service 路由、实例 incarnation、查询、取消和事件。通用桥接与账本随核心交付，具体业务操作由部署的适配器提供。
 6. 服务启动后提交“分别读取两份资料，再汇总”的 Task，检查两个根子目标并行、第三个等待依赖。观察计划版本、子 run、任务级累计预算和总体复核结果。保留 run 详情入口以核对原始工具证据。
 7. 执行中补充要求，在安全检查点观察 inputRevision 和重规划。触发相同参数错误三次后检查路线变化或 blocked 诊断。外部作业等待超过五分钟时检查 waiting_external、下次唤醒及处理槽释放，再验证回调和轮询重复送达只结算一次。取消任务后继续检查原物理执行对账。

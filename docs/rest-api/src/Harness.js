@@ -12,7 +12,7 @@
  * <p>任务、输入文件和产物仅对所属用户开放；审批和诊断导出另需相应权限。
  * 文件、反馈、诊断等能力须由服务提供方开通。示例中的令牌、资源 ID、模型和技能名称应替换为实际值。</p>
  * <p>长任务使用 /tasks，由平台持久化计划、调度多个 child run 并验收整体目标。单次执行使用 /runs。
- * Task 默认最多并行两个子目标，墙钟期限为 24 小时，活动预算为 6 小时。租户须显式启用长任务策略，模型 worker 须提供 v4 任务阶段能力。</p>
+ * Task 默认最多并行两个子目标，墙钟期限为 24 小时，活动预算为 6 小时。租户须显式启用长任务策略，模型 worker 须声明规划、重规划、复核和摘要能力。</p>
  */
 
 /**
@@ -91,7 +91,6 @@
  *
  * @apiUse HarnessAuth
  * @apiSuccess {String} service 服务名称。
- * @apiSuccess {Number} protocolVersion 能力协议版本，仅供诊断关联。
  * @apiSuccess {String} execution 服务运行方式标识，取值为 scripted、resource-loop 或 trusted-tool-loop，供排查问题时使用。
  * @apiSuccess {Object[]} registeredWorkers 服务实例列表，包含角色、可用状态、能力和容量信息。
  * @apiSuccess {String} registeredWorkers.workerId 服务实例 ID。
@@ -108,7 +107,6 @@
  * @apiSuccess {String} registeredWorkers.descriptor.model 模型 ID。
  * @apiSuccess {String} registeredWorkers.descriptor.backendId 推理服务标识，仅供诊断关联。
  * @apiSuccess {Number} registeredWorkers.descriptor.capacity 对应推理服务的总并发容量。
- * @apiSuccess {Number} registeredWorkers.descriptor.protocolVersion 模型服务协议版本，供排查问题时使用。
  * @apiSuccess {String} [registeredWorkers.descriptor.adapter] 模型接入方式标识，供排查问题时使用。
  * @apiSuccess {String} [registeredWorkers.runtimeId] 关联的执行器 ID。
  * @apiSuccess {String} [registeredWorkers.runnerType] 工具执行类型，取值为 tool 或 sandbox。
@@ -153,7 +151,6 @@
  * @apiSuccessExample {json} 服务暂未就绪：稍后重试（HTTP 200）
  *     {
  *         "service": "Harness",
- *         "protocolVersion": 1,
  *         "registeredWorkers": [],
  *         "infrastructureReady": false,
  *         "runsReady": false,
@@ -1272,7 +1269,7 @@
  * @apiVersion 1.0.0
  * @apiDescription 创建 Task 并启动初始规划。平台按依赖图调度 child run，累计预算并以受信证据验收整体目标。
  *                 <p>默认 child run 为 16 轮、64 次工具调用、15 分钟墙钟和 10 分钟活动时间。长外部等待继续消耗 Task 墙钟时间，活动预算在等待期间暂停。模型输入默认 128 KiB，上限 256 KiB，实际值还受模型、worker 和完整传输 envelope 大小约束。</p>
- *                 <p>模型 worker 需要提供 model.task-plan-v1、model.task-replan-v1、model.task-review-v1 和 model.task-summary-v1 能力。服务提供方通过 RuntimeAdmin enable-tasks 显式启用已有租户策略。</p>
+ *                 <p>模型 worker 需要提供 model.task-plan、model.task-replan、model.task-review 和 model.task-summary 能力。服务提供方通过 RuntimeAdmin enable-tasks 显式启用已有租户策略。</p>
  * @apiUse HarnessAuth
  * @apiUse HarnessIdempotency
  * @apiUse HarnessJson

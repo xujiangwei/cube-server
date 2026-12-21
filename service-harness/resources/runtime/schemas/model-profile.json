@@ -3,12 +3,6 @@
     {
       "type": "object",
       "properties": {
-        "schemaVersion": {
-          "type": "integer",
-          "enum": [
-            3
-          ]
-        },
         "id": {
           "type": "string",
           "minLength": 1,
@@ -57,9 +51,6 @@
               "minLength": 1,
               "maxLength": 128,
               "pattern": "^[A-Za-z0-9_.:-]+$"
-            },
-            "digest": {
-              "type": "string"
             }
           },
           "required": [
@@ -82,9 +73,6 @@
               "minLength": 1,
               "maxLength": 128,
               "pattern": "^[A-Za-z0-9_.:-]+$"
-            },
-            "digest": {
-              "type": "string"
             }
           },
           "required": [
@@ -128,12 +116,6 @@
     {
       "type": "object",
       "properties": {
-        "schemaVersion": {
-          "type": "integer",
-          "enum": [
-            3
-          ]
-        },
         "id": {
           "type": "string",
           "minLength": 1,
@@ -182,9 +164,6 @@
               "minLength": 1,
               "maxLength": 128,
               "pattern": "^[A-Za-z0-9_.:-]+$"
-            },
-            "digest": {
-              "type": "string"
             }
           },
           "required": [
@@ -207,9 +186,6 @@
               "minLength": 1,
               "maxLength": 128,
               "pattern": "^[A-Za-z0-9_.:-]+$"
-            },
-            "digest": {
-              "type": "string"
             }
           },
           "required": [
@@ -238,12 +214,9 @@
         "adapter": {
           "type": "string",
           "enum": [
-            "openai-json-v2",
-            "openai-tools-v2"
+            "openai-json",
+            "openai-tools"
           ]
-        },
-        "adapterDigest": {
-          "type": "string"
         },
         "nativeTools": {
           "type": "boolean"

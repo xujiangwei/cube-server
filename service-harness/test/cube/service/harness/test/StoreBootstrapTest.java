@@ -138,7 +138,7 @@ public final class StoreBootstrapTest {
         Files.copy(path.resolve("default.json"), path.resolve("duplicate.json"));
         try { TenantTemplates.load(path); throw new AssertionError("Duplicate policy accepted"); } catch (IOException expected) { }
         Files.delete(path.resolve("duplicate.json"));
-        Files.write(path.resolve("model.json"), RuntimeSupport.bytes(ModelProfiles.model("Baize")));
+        Files.write(path.resolve("model.json"), RuntimeSupport.bytes(ModelProfiles.model("Baize", false, 40960)));
         try { TenantTemplates.load(path); throw new AssertionError("Execution profile in tenant directory accepted"); } catch (IOException expected) { }
         Files.delete(path.resolve("model.json"));
         Files.write(path.resolve("default.json"), RuntimeSupport.bytes(RuntimeSupport.copy(policy).put("skillReleases", new JSONArray().put(String.join("", Collections.nCopies(64, "a"))))));

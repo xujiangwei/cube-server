@@ -10,9 +10,8 @@ import java.util.*;
  * 校验真实注册响应与公共 Logger 输出，含私密字段脱敏。
  *
  * <p>场景覆盖：registered=true ready=false 的成功日志、DUPLICATE_WORKER /
- * UNAUTHORIZED / FORBIDDEN 等预期拒绝的 WARN 日志、协议 2–3 describe 的
- * 版本化失败与成功格式、tool/sandbox 命名 Runner 的拒绝信封、旧数字 Runner
- * 选择器的 PROTOCOL_MISMATCH、心跳静默、非法 JSON 拒绝，以及内部异常的
+ * UNAUTHORIZED / FORBIDDEN 等预期拒绝的 WARN 日志、模型 describe 的
+ * 契约失败与成功格式、tool/sandbox Runner 的拒绝信封、心跳静默、非法 JSON 拒绝，以及内部异常的
  * ERROR 严重级；最终断言凭据、sessionId 与异常消息均不进入日志。
  */
 public final class WorkerRegistrationLogTest {
@@ -130,7 +129,7 @@ public final class WorkerRegistrationLogTest {
         try {
             service.start();
             capture.messages.clear();
-            JSONObject request = new JSONObject().put("protocolVersion", 1).put("action", "register").put("workerId", "model-1")
+            JSONObject request = new JSONObject().put("action", "register").put("workerId", "model-1")
                     .put("instanceId", "instance-1").put("role", "model").put("requestId", "register-1")
                     .put("capabilities", new JSONArray()).put("credential", p.getProperty("worker.credential"));
             JSONObject registered = send(service, request, 1);
@@ -153,19 +152,17 @@ public final class WorkerRegistrationLogTest {
             int before = capture.messages.size();
             send(service, new JSONObject(request.toString()).put("action", "heartbeat").put("sessionId", registered.getString("sessionId")), 1);
             check(capture.messages.size() == before, "heartbeat repeated registration log");
-            // 协议 2–3 的 describe 各打印一条；未发布 descriptor 的失败含 "registration rejected"。
-            for (int protocol = 2; protocol <= 3; protocol++) {
-                JSONObject model = new JSONObject(request.toString()).put("protocolVersion", protocol).put("action", "describe")
-                        .put("descriptor", new JSONObject().put("model", "Baize2"));
-                before = capture.messages.size();
-                send(service, model, protocol);
-                check(capture.messages.size() == before + 1
-                        && capture.messages.get(before).contains("registration rejected"), "versioned failure must log once");
-                // 直接调用 outcome 验证成功格式：registered=true ready=true。
-                WorkerRegistrationLog.outcome(model, new JSONObject().put("ok", true).put("registered", true).put("ready", true), config, protocol, null);
-                check(capture.messages.get(capture.messages.size() - 1).contains("registered=true ready=true"), "versioned success format");
-            }
-            // 命名 Runner（tool/sandbox）：错误信封同时携带类型和当前协议版本。
+            // 模型注册按统一 schema 校验，失败与成功各记录一条。
+            JSONObject model = new JSONObject(request.toString()).put("action", "describe")
+                    .put("capabilities", new JSONArray().put("model.round"))
+                    .put("descriptor", new JSONObject().put("model", "Baize2"));
+            before = capture.messages.size();
+            send(service, model, 3);
+            check(capture.messages.size() == before + 1
+                    && capture.messages.get(before).contains("registration rejected"), "model failure must log once");
+            WorkerRegistrationLog.outcome(model, new JSONObject().put("ok", true).put("registered", true).put("ready", true), config, 3, null);
+            check(capture.messages.get(capture.messages.size() - 1).contains("registered=true ready=true"), "model success format");
+            // Runner 错误信封携带 runnerType。
             for (String type : new String[]{"tool", "sandbox"}) {
                 JSONObject runner = new JSONObject(request.toString());
                 runner.put("runnerType", type).put("role", "runner").put("action", "describe")
@@ -182,15 +179,9 @@ public final class WorkerRegistrationLogTest {
                 // 工具执行未启用（execution.runners 缺失）时命名 Runner 按 RUNNER_DISABLED 拒绝。
                 JSONObject rejected = send(service, runner, 7);
                 check(rejected.getString("errorCode").equals("RUNNER_DISABLED")
-                        && rejected.getString("runnerType").equals(type) && rejected.getInt("protocolVersion") == 1, "named Runner error envelope");
+                        && rejected.getString("runnerType").equals(type), "named Runner error envelope");
                 // 拒绝日志须含 runnerType=<type>。
                 check(capture.messages.get(capture.messages.size() - 1).contains("runnerType=" + type), "Runner type missing from log");
-                // 不支持的协议版本拒绝，缺失版本也不能被默认为兼容。
-                check(send(service, new JSONObject(runner.toString()).put("protocolVersion", 5), 7)
-                        .getString("errorCode").equals("PROTOCOL_MISMATCH"), "unsupported Runner version accepted");
-                JSONObject missingVersion = new JSONObject(runner.toString());
-                missingVersion.remove("protocolVersion");
-                check(send(service, missingVersion, 7).getString("errorCode").equals("PROTOCOL_MISMATCH"), "missing Runner version accepted");
                 check(send(service, new JSONObject(runner.toString()).put("capabilities", new JSONArray().put("model.round")), 7)
                         .getString("errorCode").equals("SCHEMA_INVALID"), "unsupported Runner capability accepted");
                 JSONObject oldDigest = new JSONObject(runner.toString());
@@ -199,11 +190,6 @@ public final class WorkerRegistrationLogTest {
                 // 未知 runnerType 按 RUNNER_TYPE_INVALID 拒绝。
                 check(send(service, new JSONObject(runner.toString()).put("runnerType", "unknown"), 7)
                         .getString("errorCode").equals("RUNNER_TYPE_INVALID"), "unknown Runner type accepted");
-            }
-            // 旧协议 4–6 的数字 Runner 选择器按 PROTOCOL_MISMATCH 拒绝。
-            for (int legacy : new int[]{4, 5, 6}) {
-                check(send(service, new JSONObject(request.toString()).put("protocolVersion", legacy), 8)
-                        .getString("errorCode").equals("PROTOCOL_MISMATCH"), "legacy numeric Runner selector accepted");
             }
             // 非法 JSON：拒绝日志含 "worker request rejected"。
             service.process("{invalid".getBytes(StandardCharsets.UTF_8), 1);
@@ -219,7 +205,7 @@ public final class WorkerRegistrationLogTest {
             String all = capture.messages.toString();
             check(!all.contains("never-log-this-private-credential") && !all.contains(p.getProperty("worker.credential"))
                     && !all.contains(registered.getString("sessionId")), "private fields leaked into logs");
-            System.out.println("PASS: registration success/not-ready, probe/model versions, named Runner types, legacy rejection, heartbeat silence and private-field redaction");
+            System.out.println("PASS: registration success/not-ready, probe/model capabilities, named Runner types, schema validation, heartbeat silence and private-field redaction");
         } finally {
             service.stop();
             LogManager.getInstance().removeHandle(capture);

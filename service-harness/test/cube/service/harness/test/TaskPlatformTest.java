@@ -18,12 +18,12 @@ public final class TaskPlatformTest {
     private static RunCoordinator coordinator;
     private static Properties settings;
     private static String session;
-    private static final Set<String> CAPS = new HashSet<>(Arrays.asList("model.round", "model.task-plan-v1",
-            "model.task-replan-v1", "model.task-review-v1", "model.task-summary-v1", "resources", "resource.read"));
+    private static final Set<String> CAPS = new HashSet<>(Arrays.asList("model.round", "model.task-plan",
+            "model.task-replan", "model.task-review", "model.task-summary", "resources", "resource.read"));
 
     private static JSONObject envelope(String action) {
-        JSONObject value = ExecutionTest.envelope("task-worker", "task-instance", action).put("protocolVersion", 4)
-                .put("capabilities", new JSONArray(Arrays.asList("model.round", "model.task-plan-v1", "model.task-replan-v1", "model.task-review-v1", "model.task-summary-v1")));
+        JSONObject value = ExecutionTest.envelope("task-worker", "task-instance", action)
+                .put("capabilities", new JSONArray(Arrays.asList("model.round", "model.task-plan", "model.task-replan", "model.task-review", "model.task-summary")));
         if (session != null && !action.equals("describe")) value.put("sessionId", session);
         return value;
     }

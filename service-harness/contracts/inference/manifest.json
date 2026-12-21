@@ -1,16 +1,5 @@
 {
-  "schemas/model-worker-v3-request.json": "2e444418c659e962eed677e24c119f9fa190d47a425a1ae75362cabf0d952add",
-  "schemas/model-worker-v3-response.json": "ec1178c54baf0528e42207c2cd9dedfebe86130b75e5344bee7bd0fa0706d946",
-  "schemas/model-v3-job.json": "9d0efb266db77111eb6671d2e8ff57eda135e401b59e9a03dbd3623745792a81",
-  "schemas/model-v3-descriptor.json": "54e145fb3ac72145b30f41a7562a0b0df0ca82d421d3decf824af1b5aabe1a86",
-  "schemas/model-v3-report.json": "cde24fdab77ff5d01527b2a10c4a0c419422f1e009bbd5d4b569bc456d982169",
-  "adapter-profiles.json": "9d0fd1631bf129bf7c630c0e91b699a3e434482c38a059cdc09d6940c8a70c84",
   "canonical-vectors.json": "9ff2ead34838ff3a7ffafa3f67927061eaab35287903f1cbec363dd586bac081",
   "wire-vectors.json": "16604664775b86590773ea55541bfb3c0018d4e2849d1b0b6e6730d5769be233",
-  "summary-vectors.json": "2ca1c89126e6380fa255e4744d3d539645dc6325b7e361697390d56af70dce7e",
-  "schemas/model-worker-v4-request.json": "18e6c485168c626fa815fe0357017281e54e390f76b33ba6fd33df39f00b3f73",
-  "schemas/model-worker-v4-response.json": "26d06bc500b78fa3c9460172e6b5a53cebc3970f5f2d416016c5a8317aec88d1",
-  "schemas/model-v4-job.json": "512c9fa7b75118b7755321e6ed51a071f6d4c0b6fb291e24d0a1f38e02ed3f65",
-  "schemas/model-v4-descriptor.json": "80f756abcdc9dda661822efade004b4633547e3d5aa38f55ce63629fe45ef87a",
-  "schemas/model-v4-outcome.json": "157b5a05ec8db908ed3d5dc7e69e91eb3e05d9d4601d77e7d9d94e2f091df68e"
+  "summary-vectors.json": "2ca1c89126e6380fa255e4744d3d539645dc6325b7e361697390d56af70dce7e"
 }

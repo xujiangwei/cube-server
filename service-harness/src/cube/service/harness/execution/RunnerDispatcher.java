@@ -183,9 +183,6 @@ public final class RunnerDispatcher {
      */
     public synchronized JSONObject apply(
             JSONObject r, long transport, BooleanSupplier valid) {
-        if (r.getInt("protocolVersion") != ToolProtocol.VERSION) {
-            throw new StoreException("PROTOCOL_MISMATCH");
-        }
         if (!valid.getAsBoolean()) {
             throw new StoreException("STALE_SESSION");
         }
@@ -267,7 +264,6 @@ public final class RunnerDispatcher {
         }
         JSONObject out =
                 new JSONObject()
-                        .put("protocolVersion", ToolProtocol.VERSION)
                         .put("runnerType", w.runnerType)
                         .put("requestId", r.getString("requestId"))
                         .put("ok", true)
@@ -413,7 +409,6 @@ public final class RunnerDispatcher {
                             .put("runtimeId", w.runtime)
                             .put("role", "runner")
                             .put("transportId", w.transport)
-                            .put("protocolVersion", ToolProtocol.VERSION)
                             .put("runnerType", w.runnerType)
                             .put("providerAwait", w.providerAwait)
                             .put("fileEnvironments", w.fileEnvironments)

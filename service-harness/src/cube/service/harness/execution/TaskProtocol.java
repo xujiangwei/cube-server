@@ -18,7 +18,7 @@ public final class TaskProtocol {
         if (purpose.equals("model.round")) return purpose;
         if (!Arrays.asList("task.plan", "task.replan", "task.review", "task.summary").contains(purpose))
             throw new StoreException("TASK_PHASE_INVALID");
-        return "model." + purpose.replace('.', '-') + "-v1";
+        return "model." + purpose.replace('.', '-');
     }
 
     public static JSONObject schema(String purpose) {

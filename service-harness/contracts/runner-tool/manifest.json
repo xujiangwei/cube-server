@@ -1,6 +1,6 @@
 {
   "schemas/runner-job.json": "ec38aa93c31ebffc60bbb186ed9f6c0534c556fc51bbedae1bd9f2250a41cc6c",
   "schemas/runner-report.json": "21588e0ee4d416c6a235e4b061911a44aef133f06c8485057f62c3c7914a5fc6",
-  "schemas/runner-request.json": "26640278f63d79e7d812710f7682e4880e5631df38869d8b1b20fa1f4d22e606",
-  "schemas/runner-response.json": "711c92d7f4e995866b9b6fcd6e42197b90a2a67e71dfb29ee25aaaa5defaa2ae"
+  "schemas/runner-request.json": "8e25a2f97cfac0605cc9c5bbe59f157646e2bc09ec60e72c2fab49c847d732e8",
+  "schemas/runner-response.json": "97b8f76dd93ef680616719d725007a5c9dd24f9511fd1986fd95e53f3fa1533f"
 }

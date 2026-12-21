@@ -3,15 +3,11 @@
     {
       "type": "object",
       "properties": {
-        "protocolVersion": {
-          "type": "integer",
-          "enum": [
-            2
-          ]
-        },
         "requestId": {
           "type": "string",
-          "maxLength": 128
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
         },
         "ok": {
           "type": "boolean",
@@ -35,6 +31,14 @@
         },
         "ready": {
           "type": "boolean"
+        },
+        "cancellations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "maxItems": 32
         },
         "job": {
           "type": "object",
@@ -75,7 +79,7 @@
             },
             "requestJson": {
               "type": "string",
-              "maxLength": 65536
+              "maxLength": 262144
             },
             "workerId": {
               "type": "string",
@@ -97,8 +101,28 @@
             },
             "model": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            },
+            "purpose": {
+              "type": "string",
               "enum": [
-                "scripted"
+                "model.round",
+                "task.plan",
+                "task.replan",
+                "task.review",
+                "task.summary"
+              ]
+            },
+            "requiredCapability": {
+              "type": "string",
+              "enum": [
+                "model.round",
+                "model.task-plan",
+                "model.task-replan",
+                "model.task-review",
+                "model.task-summary"
               ]
             }
           },
@@ -114,31 +138,87 @@
             "workerId",
             "instanceId",
             "sessionId",
-            "model"
+            "model",
+            "purpose",
+            "requiredCapability"
           ],
           "additionalProperties": false
         },
-        "cancellations": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^[a-f0-9]{64}$"
+        "inference": {
+          "type": "object",
+          "properties": {
+            "inferenceId": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "dispatched",
+                "finished",
+                "unknown"
+              ]
+            },
+            "actualFinished": {
+              "type": "boolean"
+            },
+            "cancelRequested": {
+              "type": "boolean"
+            },
+            "events": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "sequence": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4096
+                  },
+                  "data": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "sequence",
+                  "data"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "nextCursor": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "hasMore": {
+              "type": "boolean"
+            },
+            "response": {
+              "type": "object"
+            },
+            "errorCode": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
           },
-          "maxItems": 32
-        },
-        "capacity": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1024
-        },
-        "occupied": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1024
+          "required": [
+            "inferenceId",
+            "status",
+            "actualFinished",
+            "cancelRequested",
+            "events",
+            "nextCursor",
+            "hasMore"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
-        "protocolVersion",
         "requestId",
         "ok",
         "sessionId",
@@ -152,12 +232,6 @@
     {
       "type": "object",
       "properties": {
-        "protocolVersion": {
-          "type": "integer",
-          "enum": [
-            2
-          ]
-        },
         "requestId": {
           "type": "string",
           "maxLength": 128
@@ -176,7 +250,6 @@
         }
       },
       "required": [
-        "protocolVersion",
         "requestId",
         "ok",
         "errorCode"

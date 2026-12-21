@@ -84,7 +84,7 @@ read-run 的 interaction 返回服务端 waitId、interactionVersion、expiresAt
 
 合法 need_input 直接从已确认轮次进入等待，无需提前组装下一轮模型上下文；题号或选项重复、无可用回答方式等语义错误会以明确错误码结束任务，避免一直停留在运行中。
 
-模型配置 generation.structuredInput=true 时，原生 request_user_input 声明 questions，JSON 模式也展示相同结构。Python v3 模型 descriptor 声明 structuredInput=true；Java 按能力筛选队列后再领取最早匹配的作业。未声明该能力的旧 worker 可领取排在结构化作业之后的兼容作业。未开启该标志时保留原 question 提示格式。Java/ Python 的严格契约和渲染保持同步。
+模型配置 generation.structuredInput=true 时，原生 request_user_input 声明 questions，JSON 模式也展示相同结构。Python 模型 descriptor 声明 structuredInput=true；Java 按能力筛选队列后再领取最早匹配的作业。未声明该能力的 worker 领取匹配其输入能力的作业。未开启该标志时保留原 question 提示格式。Java/ Python 的严格契约和渲染保持同步。
 
 ## 持久化与执行边界
 

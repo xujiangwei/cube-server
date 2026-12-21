@@ -3,12 +3,6 @@
     {
       "type": "object",
       "properties": {
-        "protocolVersion": {
-          "type": "integer",
-          "enum": [
-            1
-          ]
-        },
         "requestId": {
           "type": "string",
           "maxLength": 128
@@ -49,7 +43,6 @@
         }
       },
       "required": [
-        "protocolVersion",
         "requestId",
         "ok",
         "sessionId",
@@ -62,12 +55,6 @@
     {
       "type": "object",
       "properties": {
-        "protocolVersion": {
-          "type": "integer",
-          "enum": [
-            1
-          ]
-        },
         "requestId": {
           "type": "string",
           "maxLength": 128
@@ -84,7 +71,6 @@
         }
       },
       "required": [
-        "protocolVersion",
         "requestId",
         "ok",
         "errorCode"
