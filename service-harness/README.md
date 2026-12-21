@@ -11,7 +11,7 @@
 | [服务器执行配置](config/harness-execution/README.md) | 全局模型、运行时、工具集、执行预算与生效规则 |
 | [租户业务策略](config/harness-tenant/README.md) | 技能、权限和业务配额的初始化与管理 |
 | [TRANSPORT.md](TRANSPORT.md) | dispatcher REST、SHM 消息与文件传输 |
-| [EXECUTION.md](EXECUTION.md) | 模型推理、资源循环、多单元容量和结果对账 |
+| [EXECUTION.md](EXECUTION.md) | 持久 Task、规划与重规划、并行子目标、跨 run 预算、总体验收及推理对账 |
 | [RUNTIME.md](RUNTIME.md) | 技能包发布、固定配置、权限、工作区和上下文 |
 | [TOOLS.md](TOOLS.md) | 可信工具、业务 provider 与 sandbox Runner |
 | [文件处理与识别](FILE-PROCESSING.md) | PDF、图片、表格、报告、OCR、转写及产物下载 |
@@ -56,6 +56,8 @@ flowchart LR
 3. Coordinator 根据账本组装上下文、保存执行意图，再选择健康且有可用容量的 Python model 单元。Python 负责模型协议适配，通过 Cell 请求 Java 推理网关；模型地址和密钥由 Java 管理。
 4. 模型决策经 Java 校验后执行资源操作、派发受控工具、等待用户/审批，或提交最终结果。普通模型文本中的代码不会自动执行；动态代码须使用专门配置的 sandbox 链路。
 5. Java 提交事件、结果及实际用量，客户端通过 dispatcher 查询或续读有限 SSE 页。文件控制使用 SHM 消息，文件字节使用同一节点、同一会话的原生流。
+
+长任务使用 `/harness/v1/tasks`，由持久 Task 管理多个有界 child run、依赖关系、最多两个并行子目标和任务范围验收。任务阶段使用 v4 模型 worker，部署步骤与已有租户的显式策略迁移集中于[业务能力部署](BUSINESS-DEPLOYMENT.md#长任务部署与人工运行)。`/runs` 和 v3 模型 worker 继续提供原有单次执行入口。
 
 一个 JVM 支持多个 model/runner，包括多个同角色单元。每个逻辑单元必须独占 workerId、runtimeDir、实例身份、journal 和租约；一个 Python 节点进程可承载多个逻辑单元；Java 按角色、能力、健康及实际空闲容量调度。共享物理模型后端使用同一 backendId 计容，新增 worker 不会增加该后端的物理容量。
 

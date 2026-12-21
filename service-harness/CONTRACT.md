@@ -8,7 +8,8 @@
 | --- | --- |
 | `contracts/` 基础定义 | 注册/探针、通用任务、事件、错误 |
 | `contracts/execution/` | scripted 模型执行与共享业务接口 |
-| `contracts/inference/` | v3 Java 推理请求、结果、adapter 能力规范 |
+| `contracts/inference/` | v3/v4 Java 推理请求、模型 worker 消息、结果和能力规范 |
+| `contracts/schemas/task-*.json` | Task 创建、消息、快照、事件和四类独立模型阶段 schema |
 | `contracts/runner-tool/` | 普通可信工具 Runner |
 | `contracts/runner-sandbox/` | 专用 sandbox Runner |
 | `contracts/control-files/` | 用户输入、审批、取消、文件与下载句柄 |
@@ -19,7 +20,11 @@ Java/Python 部署使用匹配契约。schemaVersion 表示数据格式版本，
 
 ## 身份与消息边界
 
-服务名与 Cellet 路由目标均为 `Harness`。基础注册/echo 使用 protocolVersion=1；模型执行为 v2 scripted 或 v3 Java 推理；Runner 使用 protocolVersion=1 及 runnerType=tool/sandbox。未知 Runner 版本返回 `PROTOCOL_MISMATCH`，未知类型返回 `RUNNER_TYPE_INVALID`。
+服务名与 Cellet 路由目标均为 `Harness`。基础注册/echo 使用 protocolVersion=1，模型执行支持 v2 scripted、v3 单 run 推理及 v4 Task 阶段，Runner 使用 protocolVersion=1 及 runnerType=tool/sandbox。未知 Runner 版本返回 `PROTOCOL_MISMATCH`，未知类型返回 `RUNNER_TYPE_INVALID`。
+
+v4 模型 worker 同时保留 model.round。Task 阶段分别协商 `model.task-plan-v1`、`model.task-replan-v1`、`model.task-review-v1`、`model.task-summary-v1`。各阶段使用独立请求与响应 schema，响应 schema 必须与安装契约一致。计划校验 DAG、版本、能力和预算，证据引用绑定原 run/intent/resultHash。模型输出经宿主账本与 guard 校验后才能建立验收结论。旧 v3 schema 保持兼容，managed Task 准入返回明确的规划能力缺失错误。
+
+模型请求默认 128 KiB，实际限额取 profile、worker、Java/Python 传输与完整 envelope 的最小值，上限 256 KiB。JSON 字符串转义和信封字段参与预算。Task 阶段和普通 model.round 均使用此校验。
 
 业务主体来自有效 Cube token，按 domain/contactId 隔离。worker 使用独立的至少 24 字符内部密钥，并匹配 Java 配置的 workerId/role 白名单；不能由载荷声明 tenant、subject、roles 或 grants。工具授权取固定配置与服务端策略交集，审批/trace 使用同域用户白名单。
 

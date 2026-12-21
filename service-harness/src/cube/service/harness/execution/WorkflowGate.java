@@ -362,6 +362,44 @@ final class WorkflowGate implements AutoCloseable {
         return result;
     }
 
+    JSONObject checkTask(ProfileRegistry.Identity identity, String controlRun, JSONObject pin,
+                         JSONObject task, JSONArray evidence, ResourceTools tools, ProviderStore metadata) throws Exception {
+        JSONArray checks = new JSONArray();
+        boolean satisfied = evidence.length() > 0;
+        for (Object raw : pin.getJSONArray("releases")) {
+            JSONObject release = (JSONObject) raw;
+            JSONObject manifest = release.getJSONObject("manifest");
+            if (!required(manifest)) continue;
+            available(manifest);
+            String skill = manifest.getString("name");
+            JSONArray scoped = new JSONArray();
+            for (Object factRaw : evidence) {
+                JSONObject fact = (JSONObject) factRaw;
+                JSONObject value = fact.optJSONObject("value");
+                if (value == null || !skill.equals(value.optString("skill"))) continue;
+                if (value.has("sourceRef")) metadata.authorize(identity.tenant, identity.subject, value.getString("sourceRef"));
+                JSONArray refs = value.optJSONArray("sourceRefs");
+                if (refs != null) for (Object ref : refs) metadata.authorize(identity.tenant, identity.subject, (String) ref);
+                scoped.put(fact);
+            }
+            CompletionGuard.Resources resources = new CompletionGuard.Resources() {
+                public JSONObject json(String path) throws Exception { return cube.service.harness.protocol.StrictJson.object(bytes(path)); }
+                public byte[] bytes(String path) throws Exception { return tools.taskResourceBytes(identity, controlRun, skill, path); }
+                public JSONObject taskInput() {
+                    JSONArray inputs = new JSONArray().put(new JSONObject().put("inputRevision", 0).put("input", task.getJSONObject("goal")));
+                    for (Object input : task.getJSONArray("inputs")) inputs.put(input);
+                    return new JSONObject().put("inputRevision", task.getLong("inputRevision")).put("inputs", inputs);
+                }
+            };
+            guard.validate(resources);
+            JSONObject result = guard.checkTask(resources, scoped, task);
+            if (RuntimeSupport.bytes(result).length > 32768) throw new StoreException("WORKFLOW_CHECK_INVALID");
+            satisfied &= result.getBoolean("satisfied");
+            checks.put(result.put("skill", skill).put("release", release.getString("digest")));
+        }
+        return new JSONObject().put("satisfied", satisfied).put("checks", checks);
+    }
+
     /**
      * 推进 run 的固定工作流，汇总唯一的宿主提案。
      *

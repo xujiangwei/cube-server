@@ -122,7 +122,8 @@ final class HarnessHandler extends AbstractHandler {
         }
 
         boolean file = action == HarnessAction.UploadInput || action == HarnessAction.DownloadArtifact;
-        boolean sse = action == HarnessAction.Events && String.valueOf(request.getHeader("Accept")).contains("text/event-stream");
+        boolean sse = (action == HarnessAction.Events || action == HarnessAction.TaskEvents)
+                && String.valueOf(request.getHeader("Accept")).contains("text/event-stream");
         if (!gateway.inflight.tryAcquire()) {
             HarnessGateway.error(response, 503, "HARNESS_BUSY");
             return;

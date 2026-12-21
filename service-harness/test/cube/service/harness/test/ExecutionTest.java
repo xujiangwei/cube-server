@@ -203,7 +203,9 @@ public final class ExecutionTest {
             p.setProperty("worker." + w + ".backend", "shared");
         }
         p.setProperty("backend.shared.capacity", "1");
-        dispatcher = new ModelDispatcher(jobs, p, 1000);
+        // This fixture has no heartbeat thread while coordinator/database work is running.
+        // Worker lease expiry is covered separately from the one-second run lifetime below.
+        dispatcher = new ModelDispatcher(jobs, p, 60000);
         String sa = dispatcher.apply(envelope("a", "ia", "describe").put("descriptor", descriptor("shared")), 1, () -> true)
                 .getString("sessionId");
         String sb = dispatcher.apply(envelope("b", "ib", "describe").put("descriptor", descriptor("shared")), 2, () -> true)

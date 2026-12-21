@@ -240,6 +240,7 @@ final class ContextHistory {
         }
         JSONObject args = new JSONObject(fact.getJSONObject("payload").getString("argumentsJson"));
         return JdbcRunStore.canonical(new JSONArray().put(args.getString("intent"))
+                .put(args.optString("runId", ""))
                 .put(data.getString("resultHash"))
                 .put(data.getString("encoding"))
                 .put(args.has("selector") ? args.get("selector") : JSONObject.NULL));

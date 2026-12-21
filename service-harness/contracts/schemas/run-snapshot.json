@@ -29,7 +29,9 @@
         "succeeded",
         "failed",
         "cancelled",
-        "timed_out"
+        "timed_out",
+        "waiting_external",
+        "task_control"
       ]
     },
     "executionSettlement": {
@@ -163,6 +165,23 @@
         "tools"
       ],
       "additionalProperties": false
+    },
+    "taskId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_.:-]+$"
+    },
+    "subgoalId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_.:-]+$"
+    },
+    "planVersion": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000000
     }
   },
   "required": [

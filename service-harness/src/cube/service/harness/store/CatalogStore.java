@@ -330,6 +330,25 @@ public final class CatalogStore {
         });
     }
 
+    /** Explicit operator migration. Existing business limits and permissions are copied verbatim. */
+    public JSONObject enableTasks(String tenant, long expectedVersion) {
+        return store.tx(c -> {
+            JSONObject binding = active(c, tenant, "policy", "default");
+            if (binding.getLong("version") != expectedVersion) throw new StoreException("VERSION_CONFLICT");
+            JSONObject policy = tenantPolicy(c, tenant);
+            if (policy.has("taskLimits")) return new JSONObject().put("target", binding.getString("target_ref")).put("version", expectedVersion);
+            policy.put("taskLimits", cube.service.harness.execution.DefaultProfiles.taskLimits());
+            policy.remove("version");
+            policy.put("version", hash(policy));
+            RuntimeSupport.validate("tenant-policy", policy);
+            String version = policy.getString("version");
+            JSONObject old = first(rows(c, "SELECT digest FROM harness_profile WHERE tenant=? AND profile_kind='policy' AND profile_id=? AND profile_version=?", tenant, policy.getString("id"), version));
+            if (old == null) update(c, "INSERT INTO harness_profile VALUES (?,'policy',?,?,?,?)", tenant, policy.getString("id"), version, hash(policy), canonical(policy));
+            else if (!old.getString("digest").equals(hash(policy))) throw new StoreException("IMMUTABLE_PROFILE_CONFLICT");
+            return bind(c, tenant, "policy", "default", policy.getString("id") + "@" + version, expectedVersion);
+        });
+    }
+
     /**
      * 查询当前生效的 binding（连接级，可加入调用方事务）。
      *
@@ -425,6 +444,14 @@ public final class CatalogStore {
         return store.createResolved(tenant, subject, key, taskId, request, resolver::resolve);
     }
 
+    public JSONObject createTaskControl(String tenant, String subject, String key, JSONObject request, Resolver resolver) {
+        return store.createResolved(tenant, subject, key, "task-control", request, resolver::resolve);
+    }
+
+    public JSONObject taskChild(Connection c, String tenant, String subject, JSONObject request) throws SQLException {
+        return new TaskStore(store, mysql).childPin(c, tenant, subject, request);
+    }
+
     /**
      * 读取 run 的固定配置快照并做完整性校验（连接级）。
      *
@@ -503,6 +530,31 @@ public final class CatalogStore {
             if (row == null) {
                 throw RuntimeSupport.error("CONTEXT_RESULT_NOT_FOUND");
             }
+            return row;
+        });
+    }
+
+    /** Read an explicit, trusted Task reference fixed into the receiving child run. */
+    public JSONObject taskContextResult(String tenant, String subject, String runId, String sourceRun,
+                                        String intent, String resultHash) {
+        return store.tx(c -> {
+            JSONObject pin = pinned(c, tenant, subject, runId);
+            JSONObject continuity = pin.optJSONObject("taskContext");
+            if (continuity == null) throw RuntimeSupport.error("TASK_EVIDENCE_REFERENCE_INVALID");
+            boolean bound = false;
+            for (Object raw : continuity.getJSONArray("evidence")) {
+                JSONObject reference = (JSONObject) raw;
+                if (sourceRun.equals(reference.getString("runId")) && intent.equals(reference.getString("intent"))
+                        && resultHash.equals(reference.getString("resultHash"))) bound = true;
+            }
+            if (!bound) throw RuntimeSupport.error("TASK_EVIDENCE_REFERENCE_INVALID");
+            pinned(c, tenant, subject, sourceRun);
+            if (first(rows(c, "SELECT run_id FROM harness_tool_revocation WHERE run_id IN (?,?)", sourceRun, runId)) != null)
+                throw RuntimeSupport.error("RESOURCE_FORBIDDEN");
+            JSONObject row = first(rows(c, "SELECT q.status,q.result_json,q.result_hash,q.payload_json FROM harness_tool_call q"
+                    + " WHERE q.run_id=? AND q.intent_id=? AND q.result_hash=? AND q.status='confirmed' ORDER BY q.attempt LIMIT 1",
+                    sourceRun, intent, resultHash));
+            if (row == null) throw RuntimeSupport.error("CONTEXT_RESULT_NOT_FOUND");
             return row;
         });
     }
@@ -696,6 +748,9 @@ public final class CatalogStore {
             }
             update(c, "INSERT INTO harness_context VALUES (?,?,?,?,?,?)", digest, lease.runId, lease.tenant, lease.subject, expected + 1, canonical(snapshot));
             store.emit(c, r, "context.checkpoint", new JSONObject().put("digest", digest).put("policyVersion", snapshot.getString("policyVersion")), "coordinator");
+            JSONObject compression = snapshot.optJSONObject("compressionState");
+            if (compression != null && compression.optBoolean("pressureTriggered"))
+                TaskStore.requestSummary(store, c, r, digest, "context.compacted");
             return new JSONObject().put("digest", digest).put("runVersion", expected + 1);
         });
     }

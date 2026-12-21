@@ -87,6 +87,10 @@ public final class JdbcRunStore {
      * 存储连接配置：方言、目标专用库与库身份。
      */
     private final StoreConfig config;
+
+    boolean mysql() {
+        return config.mysql();
+    }
     private UsageLedger accounting;
 
     synchronized UsageLedger accounting() {
@@ -194,6 +198,9 @@ public final class JdbcRunStore {
          */
         public final long fence;
 
+        /** Optional durable provider job, scoped exclusively to file authorization. */
+        public final String externalJobId;
+
         /**
          * 构造租约；各标识经 {@link #id(String)} 校验格式。
          *
@@ -204,11 +211,16 @@ public final class JdbcRunStore {
          * @param fence   fence 代次
          */
         public Lease(String tenant, String subject, String runId, String owner, long fence) {
+            this(tenant, subject, runId, owner, fence, null);
+        }
+
+        public Lease(String tenant, String subject, String runId, String owner, long fence, String externalJobId) {
             this.tenant = id(tenant);
             this.subject = id(subject);
             this.runId = id(runId);
             this.owner = id(owner);
             this.fence = fence;
+            this.externalJobId = externalJobId == null ? null : id(externalJobId);
         }
     }
 
@@ -638,6 +650,9 @@ public final class JdbcRunStore {
                 .put("appliedInputRevision", row.optLong("applied_input_revision", 0))
                 .put("conversationId", row.optString("conversation_id", null))
                 .put("conversationSequence", row.isNull("conversation_seq") ? null : row.getLong("conversation_seq"))
+                .put("taskId", row.isNull("task_id") ? null : row.getString("task_id"))
+                .put("subgoalId", row.isNull("subgoal_id") ? null : row.getString("subgoal_id"))
+                .put("planVersion", row.isNull("plan_version") ? null : row.getLong("plan_version"))
                 .put("executionProfileVersion", row.getString("profile_version"))
                 .put("selection", row.optJSONObject("selection"));
     }
@@ -735,6 +750,7 @@ public final class JdbcRunStore {
         if (type.startsWith("run.") && monitoringEvents.get() != null) {
             monitoringEvents.get().add(snapshot(r));
         }
+        TaskStore.syncSingleRun(c, persisted);
         return snapshot(r);
     }
 
@@ -844,7 +860,8 @@ public final class JdbcRunStore {
      */
     public JSONObject findCreate(
             String tenant, String subject, String key, String profileVersion, JSONObject request) {
-        String k = requestKey(tenant, subject, "create", "runs", key);
+        String target = profileVersion.equals("task-control") ? "tasks" : "runs";
+        String k = requestKey(tenant, subject, "create", target, key);
         String digest =
                 hash(new JSONObject().put("profileVersion", profileVersion).put("request", request));
         return tx(c -> replay(c, k, digest));
@@ -889,7 +906,8 @@ public final class JdbcRunStore {
             JSONObject request,
             ConfigResolver resolver) {
         id(profileVersion);
-        String k = requestKey(tenant, subject, "create", "runs", key);
+        String target = profileVersion.equals("task-control") ? "tasks" : "runs";
+        String k = requestKey(tenant, subject, "create", target, key);
         String digest =
                 hash(new JSONObject().put("profileVersion", profileVersion).put("request", request));
         return tx(
@@ -931,7 +949,7 @@ public final class JdbcRunStore {
                             tenant,
                             subject,
                             pinned == null ? profileVersion : ExecutionProfiles.execution(pinned).getString("version"),
-                            "queued",
+                            profileVersion.equals("task-control") ? "task_control" : "queued",
                             "pending",
                             "settled",
                             time,
@@ -968,6 +986,8 @@ public final class JdbcRunStore {
                                     attachments.getString(i));
                         }
                     }
+                    TaskStore.bindChild(this, c, tenant, subject, key, runId, request);
+                    TaskStore.attachSingleRun(c, run(c, tenant, subject, runId, true), request);
                     if (history != null) {
                         for (Object file : history.getJSONArray("attachmentIds")) {
                             if (first(rows(c, "SELECT file_id FROM harness_file_binding WHERE run_id=? AND file_id=?", runId, file)) == null) {
@@ -987,7 +1007,10 @@ public final class JdbcRunStore {
                             response = emit(c, run(c, tenant, subject, runId, true), "skill.activated", new JSONObject().put("digest", release), "coordinator");
                         }
                     }
-                    receipt(c, k, tenant, subject, "create", "runs", digest, response);
+                    if (profileVersion.equals("task-control")) {
+                        new TaskStore(this, config.mysql()).create(c, tenant, subject, key, request, runId);
+                    }
+                    receipt(c, k, tenant, subject, "create", target, digest, response);
                     return response;
                 });
     }
@@ -1225,10 +1248,11 @@ public final class JdbcRunStore {
                                             "running",
                                             "waiting_input",
                                             "waiting_approval",
+                                            "waiting_external",
                                             "reconciling",
                                             "cancelling")
                                     .contains(state))
-                                    || (Arrays.asList("waiting_input", "waiting_approval").contains(from)
+                                    || (Arrays.asList("waiting_input", "waiting_approval", "waiting_external").contains(from)
                                     && Arrays.asList("running", "cancelling").contains(state))
                                     || (from.equals("reconciling")
                                     && Arrays.asList("running", "reconciling", "cancelling").contains(state))
@@ -1411,6 +1435,7 @@ public final class JdbcRunStore {
                     if (pending != null) {
                         throw new StoreException("INTENT_RECONCILIATION_REQUIRED");
                     }
+                    TaskStore.admit(this, c, r, kind, payload);
                     update(
                             c,
                             "INSERT INTO " + table + " (run_id,intent_id,attempt,tenant,intent_hash,payload_json,origin_fence,status,result_json,result_hash,input_revision) VALUES (?,?,?,?,?,?,?,'pending',NULL,NULL,?)",
@@ -1556,7 +1581,7 @@ public final class JdbcRunStore {
         if (intent.getLong("admitted_at") > 0) {
             return true;
         }
-        if (intent.getLong("input_revision") != r.getLong("input_revision") || !r.getString("state").equals("running")) {
+        if (intent.getLong("input_revision") != r.getLong("input_revision") || !Arrays.asList("running", "waiting_external").contains(r.getString("state"))) {
             return false;
         }
         update(c, "UPDATE harness_tool_call SET admitted_at=? WHERE run_id=? AND intent_id=? AND attempt=?", now(c), r.getString("run_id"), call, attempt);

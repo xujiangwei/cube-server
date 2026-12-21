@@ -24,9 +24,9 @@ DOCS = (
     "RUNTIME.md", "REMOTE-NODES.md", "RESILIENCE.md", "RELEASE-MANAGEMENT.md", "TOOLS.md",
     "TRANSPORT.md", "TRACE.md", "UNIT-TOOLS.md",
 )
-README = """# Harness 互动、检索与文件处理交付包
+README = """# Harness 长任务、互动、检索与文件处理交付包
 
-此包用于升级已有 Cube 部署，提供持续互动、可配置资源检索、PDF/图片/表格处理、Word/PDF 报告，以及复用现有 Unit 的 OCR 和语音转写。
+此包用于升级已有 Cube 部署，提供持久长任务、持续互动、可配置资源检索、PDF/图片/表格处理、Word/PDF 报告，以及复用现有 Unit 的 OCR 和语音转写。
 
 | 路径 | 用途 |
 | --- | --- |
@@ -52,6 +52,8 @@ README = """# Harness 互动、检索与文件处理交付包
 先按部署指南关闭新准入、drain、备份，再成套替换并启动。Java 构建和运行要求 JDK 8；Python 要求 3.11，依赖按节点包 requirements.txt 安装。模型权重、第三方运行依赖、生产数据库和私有凭据由原部署提供。
 
 interaction.enabled 默认 false，部署后显式开启。结构化问题按需另发布 generation.structuredInput=true 的模型配置；普通补充不依赖该格式。一个 Java JVM 可连接多个同角色 Python 单元，调度按能力、健康和容量选择。固定业务流程需配套更新 WorkflowGuard。
+
+长任务模式使用 /harness/v1/tasks，支持依赖图、最多两个并行子目标、跨 run 预算、外部作业等待与总体验收。按部署指南为已有租户显式启用 taskLimits，模型单元使用 protocolVersion=4 并声明规划、重规划、复核和摘要能力。持久调度与资源工具可独立部署，具体业务长作业安装对应 ExternalExecutionProvider 适配器。
 
 通用文件能力可独立部署。解压 Python 节点包后，使用 CPython 3.11.9 执行 harness/scripts/install_file_environment.py，按需安装锁定 venv；字体与 OFL 许可已包含。离线部署须提前准备锁定 wheel。合并 Provider 私有模板、document-python.json 与 runner-file-utilities.template.json，逐 worker 配置环境授权，再发布并授权所选技能。识别走普通 tool Runner 和已预热 Unit，见部署指南。
 

@@ -47,6 +47,16 @@ public final class ExecutionRuntime implements AutoCloseable {
     public final RunCoordinator coordinator;
 
     /**
+     * 跨 run 的长任务账本。
+     */
+    public final TaskStore tasks;
+
+    /**
+     * 任务级状态汇总扫描器。
+     */
+    public final TaskCoordinator taskCoordinator;
+
+    /**
      * Java 推理网关：Cell v3 推理受理、派发与 usage 账本。
      */
     public final InferenceGateway inference;
@@ -194,6 +204,7 @@ public final class ExecutionRuntime implements AutoCloseable {
         providerMetadata = new ProviderStore(store, sc.mysql());
         ResourceTools resourceTools = new ResourceTools(catalog, repo).files(files);
         jobs = new ModelJobStore(store, sc.mysql());
+        tasks = new TaskStore(store, sc.mysql(), files == null ? null : files.ledger);
         ModelBudgets budgets = ModelBudgets.load(p);
         inference = new InferenceGateway(new InferenceStore(store, sc.mysql(), budgets), p, provider);
         workers = new ModelDispatcher(jobs, p, lease, inference);
@@ -215,6 +226,7 @@ public final class ExecutionRuntime implements AutoCloseable {
                 resourceTools,
                 broker)
                 .controls(controls, files, p).budgets(budgets);
+        taskCoordinator = new TaskCoordinator(tasks, this::advanceTask);
     }
 
     /**
@@ -226,6 +238,7 @@ public final class ExecutionRuntime implements AutoCloseable {
         }
         inference.start();
         coordinator.start();
+        taskCoordinator.start();
     }
 
     public JSONObject monitoringSnapshot() {
@@ -303,6 +316,127 @@ public final class ExecutionRuntime implements AutoCloseable {
         });
     }
 
+    /**
+     * 创建长任务，并为当前计划中依赖已满足的首批子目标创建 child run。
+     */
+    public synchronized JSONObject createTask(ProfileRegistry.Identity identity, String key, JSONObject request) {
+        Contract.parse("task-create", RuntimeSupport.bytes(request));
+        ensureTenant(identity);
+        JSONObject prior = tasks.find(identity.tenant, identity.subject, key, request);
+        if (prior != null) return prior;
+        if (!accepting) throw new StoreException("HARNESS_DRAINING");
+        if (tasks.active(identity.tenant) >= maxActive) throw new StoreException("HARNESS_BUSY");
+        Set<String> ready = new HashSet<>();
+        for (JSONObject model : deployment.list("model")) {
+            if (workers.ready(model, new HashSet<>(Arrays.asList("model.task-plan-v1", "model.task-replan-v1", "model.task-review-v1", "model.task-summary-v1"))))
+                ready.add(model.getString("id") + "@" + model.getString("version"));
+        }
+        JSONArray readyRunners = runners == null ? new JSONArray() : runners.snapshot();
+        JSONObject businessReady = businessReadiness(identity);
+        JSONObject control = profiles.createTaskControl(identity, key, request, pin -> {
+            JSONObject model = pin.getJSONObject("model");
+            if (!ready.contains(model.getString("id") + "@" + model.getString("version")))
+                throw new StoreException("TASK_PLANNING_CAPABILITY_UNAVAILABLE");
+            requireReady(pin, ready, readyRunners);
+            for (Object raw : pin.getJSONArray("releases")) {
+                String reason = businessReady.optString(((JSONObject) raw).getString("digest"), "");
+                if (!reason.isEmpty()) throw new StoreException(reason);
+            }
+        });
+        return tasks.create(identity.tenant, identity.subject, key, request, control.getString("runId"));
+    }
+
+    public JSONObject readTask(ProfileRegistry.Identity identity, String task) {
+        return tasks.read(identity.tenant, identity.subject, RuntimeSupport.id(task));
+    }
+
+    public JSONObject taskEvents(ProfileRegistry.Identity identity, String task, long after, int limit) {
+        return tasks.events(identity.tenant, identity.subject, RuntimeSupport.id(task), after, limit);
+    }
+
+    public synchronized JSONObject taskMessage(ProfileRegistry.Identity identity, String task, String key, JSONObject message) {
+        Contract.parse("task-message", RuntimeSupport.bytes(message));
+        String taskId = RuntimeSupport.id(task);
+        JSONObject current = tasks.read(identity.tenant, identity.subject, taskId);
+        if (TaskStore.terminal(current.getString("state"))) {
+            JSONObject successor = tasks.successorRequest(identity.tenant, identity.subject, taskId, message);
+            if (message.has("evidenceReferences")) successor.put("evidenceReferences", message.getJSONArray("evidenceReferences"));
+            return createTask(identity, "task-successor-" + JdbcRunStore.hash(new JSONArray().put(taskId).put(key)), successor);
+        }
+        return tasks.message(identity.tenant, identity.subject, taskId, key, message);
+    }
+
+    public JSONObject cancelTask(ProfileRegistry.Identity identity, String task, String key) {
+        String taskId = RuntimeSupport.id(task);
+        tasks.cancel(identity.tenant, identity.subject, taskId);
+        cancelTaskRuns(identity, tasks.currentRuns(identity.tenant, identity.subject, taskId));
+        return tasks.read(identity.tenant, identity.subject, taskId);
+    }
+
+    private void cancelTaskRuns(ProfileRegistry.Identity identity, JSONArray runs) {
+        for (Object raw : runs) {
+            JSONObject run = (JSONObject) raw;
+            if (TaskStore.terminal(run.getString("state")) || run.getString("state").equals("cancelling")) continue;
+            try {
+                control(identity, run.getString("run_id"), "taskcancel-" + JdbcRunStore.hash(new JSONArray().put(run.getString("run_id")).put(run.getLong("version"))), "cancel", "",
+                        new JSONObject().put("expectedVersion", run.getLong("version")), identity.subject, false);
+            } catch (StoreException conflict) {
+                if (!Arrays.asList("VERSION_CONFLICT", "RUN_TERMINAL").contains(conflict.code)) throw conflict;
+            }
+        }
+    }
+
+    private void advanceTask(JSONObject candidate) {
+        ProfileRegistry.Identity identity = new ProfileRegistry.Identity(candidate.getString("tenant"), candidate.getString("subject_id"), permissions);
+        String taskId = candidate.getString("task_id");
+        JSONObject completion = tasks.completionContext(identity.tenant, identity.subject, taskId);
+        JSONObject pin = profiles.pinned(identity, completion.getString("controlRunId"));
+        Set<String> capabilities = new HashSet<>(workers.capabilities(pin.getJSONObject("model")));
+        capabilities.addAll(RuntimeSupport.strings(pin.getJSONObject("runtime").getJSONArray("capabilities")));
+        JSONArray tools = pin.optJSONObject("selection") == null ? null : pin.getJSONObject("selection").optJSONArray("tools");
+        if (tools != null) capabilities.addAll(RuntimeSupport.strings(tools));
+        JSONObject work = tasks.advance(identity.tenant, identity.subject, taskId, taskCoordinator.owner(), capabilities);
+        if (work == null) return;
+        if (work.has("cancelRuns")) cancelTaskRuns(identity, work.getJSONArray("cancelRuns"));
+        JSONArray starts = work.optJSONArray("starts");
+        if (starts != null) for (Object raw : starts) {
+            JSONObject start = (JSONObject) raw;
+            create(identity, start.getString("key"), start.getJSONObject("request"));
+        }
+        if (work.has("review")) {
+            completion = tasks.completionContext(identity.tenant, identity.subject, taskId);
+            JSONArray evidence = completion.getJSONArray("evidence");
+            JSONArray aggregate = new JSONArray();
+            Map<String, JSONObject> references = new HashMap<>();
+            Set<String> sourceRuns = new LinkedHashSet<>();
+            for (Object raw : evidence) {
+                JSONObject fact = (JSONObject) raw;
+                aggregate.put(fact);
+                sourceRuns.add(fact.getString("runId"));
+                references.put(evidenceKey(fact), fact);
+            }
+            for (String sourceRun : sourceRuns) {
+                for (Object raw : providerMetadata.completionEvidence(identity.tenant, identity.subject, sourceRun)) {
+                    JSONObject fact = (JSONObject) raw;
+                    JSONObject citation = references.get(evidenceKey(fact));
+                    if (citation != null) aggregate.put(fact.put("sourceInputRevision", fact.getLong("inputRevision"))
+                            .put("inputRevision", citation.getLong("inputRevision")));
+                }
+            }
+            try {
+                JSONObject guard = broker == null ? new JSONObject().put("satisfied", evidence.length() > 0)
+                        : broker.taskCompletion(identity, completion.getString("controlRunId"), pin, completion.getJSONObject("task"), aggregate);
+                tasks.complete(identity.tenant, identity.subject, taskId, work.getLong("fence"), guard);
+            } catch (StoreException error) { throw error; }
+            catch (Exception error) { throw new StoreException("TASK_COMPLETION_GUARD_ERROR"); }
+        }
+    }
+
+    private static String evidenceKey(JSONObject fact) {
+        return JdbcRunStore.hash(new JSONArray().put(fact.getString("runId"))
+                .put(fact.getString("intent")).put(fact.getString("resultHash")));
+    }
+
     private JSONObject businessReadiness(ProfileRegistry.Identity identity) {
         JSONArray all = new JSONArray(), rows = catalog.releases(identity.tenant);
         for (int i = 0; i < rows.length(); i++) {
@@ -377,6 +511,8 @@ public final class ExecutionRuntime implements AutoCloseable {
     }
 
     private JSONObject toolAvailability(JSONObject runtime, JSONObject tool, JSONArray nodes) {
+        if (broker != null && broker.external(tool))
+            return new JSONObject().put("ready", true).put("capacity", maxActive).put("available", maxActive).put("reason", "");
         JSONArray compatible = new JSONArray();
         for (int i = 0; i < nodes.length(); i++) {
             JSONObject node = nodes.getJSONObject(i);
@@ -392,7 +528,7 @@ public final class ExecutionRuntime implements AutoCloseable {
         }
 
         Set<String> requiredTypes = RuntimeSupport.strings(pin.getJSONArray("requiredRunnerTypes"));
-        if (!runtimeAvailability(pin.getJSONObject("runtime"), requiredTypes, readyRunners).getBoolean("ready")) {
+        if (!requiredTypes.isEmpty() && !runtimeAvailability(pin.getJSONObject("runtime"), requiredTypes, readyRunners).getBoolean("ready")) {
             throw new StoreException("RUNTIME_NOT_READY");
         }
 
@@ -634,6 +770,7 @@ public final class ExecutionRuntime implements AutoCloseable {
      */
     @Override
     public void close() {
+        taskCoordinator.close();
         coordinator.close();
         inference.close();
         if (broker != null) {

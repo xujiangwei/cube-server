@@ -167,6 +167,8 @@ final class QueryProviders implements AutoCloseable {
             RuntimeSupport.id(provider.permission());
             RuntimeSupport.toolSchema(provider.inputSchema());
             RuntimeSupport.toolSchema(provider.resultSchema());
+            if (provider instanceof ExternalExecutionProvider && !java.util.Arrays.asList("job", "session").contains(((ExternalExecutionProvider) provider).executionMode()))
+                throw new IllegalArgumentException("EXTERNAL_MODE_INVALID");
             if (providers.containsKey(operation)) {
                 throw new IllegalArgumentException("DUPLICATE_QUERY_PROVIDER");
             }

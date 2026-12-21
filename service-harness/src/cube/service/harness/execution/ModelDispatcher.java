@@ -109,7 +109,7 @@ public final class ModelDispatcher {
                 throw new IllegalArgumentException("FORBIDDEN");
             }
             String model = descriptor.getString("model");
-            String adapter = protocol == 3 ? (descriptor.getBoolean("nativeTools") ? "openai-tools-v2" : "openai-json-v2")
+            String adapter = protocol >= 3 && !model.equals("scripted") ? (descriptor.getBoolean("nativeTools") ? "openai-tools-v2" : "openai-json-v2")
                     : "scripted-v1";
             if (!adapter.equals(descriptor.getString("adapter"))
                     || !"observe-only".equals(descriptor.getString("cancellation"))
@@ -124,7 +124,7 @@ public final class ModelDispatcher {
             if (capacity < 1 || capacity > 32) {
                 throw new IllegalArgumentException("BACKEND_CAPACITY_MISMATCH");
             }
-            if (protocol == 2) {
+            if (adapter.equals("scripted-v1")) {
                 if (!backend.equals(descriptor.getString("backendId"))
                         || descriptor.getInt("capacity") != capacity
                         || descriptor.getBoolean("nativeTools") != model.equals("Baize2")) {
@@ -139,8 +139,9 @@ public final class ModelDispatcher {
                         new JSONObject().put("backendId", backend)
                                 .put("type", config.getProperty("backend." + backend + ".type", "unit")),
                         capacity);
-                descriptor.put("backendId", backend).put("capacity", capacity).put("protocolVersion", 3);
+                descriptor.put("backendId", backend).put("capacity", capacity);
             }
+            descriptor.put("protocolVersion", protocol).put("capabilities", request.getJSONArray("capabilities"));
         }
         JSONObject normalized = new JSONObject(request.toString());
         normalized.remove("descriptor");
@@ -166,33 +167,36 @@ public final class ModelDispatcher {
         }
         health.put(worker, request.optBoolean("healthy", true));
         response.put("ready", response.getBoolean("ready") && health.get(worker)
-                && (protocol == 3 ? inference.ready(descriptor) : descriptor.getString("model").equals("scripted")));
+                && (!descriptor.getString("adapter").equals("scripted-v1") ? inference.ready(descriptor) : descriptor.getString("model").equals("scripted")));
         if (action.equals("actual_finished")) {
             JSONObject report = new JSONObject(request.getJSONObject("report").toString());
-            if (protocol == 3) {
+            if (!descriptor.getString("adapter").equals("scripted-v1")) {
                 JSONObject bound = jobs.jobById(report.getString("jobId"));
                 if (bound == null
                         || !worker.equals(bound.optString("worker_id"))
                         || !report.getString("instanceId").equals(bound.optString("instance_id"))) {
                     throw new IllegalArgumentException("JOB_EVIDENCE_MISMATCH");
                 }
-                JSONObject outcome = ModelProtocol.outcome(report.getString("outcomeJson"), report.getBoolean("actualFinished"));
+                JSONObject outcome = ModelProtocol.outcome(report.getString("outcomeJson"), report.getBoolean("actualFinished"), bound.getString("purpose"));
                 outcome = inference.ledger.reconcile(report.getString("jobId"), outcome);
                 report.put("outcomeJson", outcome.toString()).put("actualFinished", !outcome.getString("status").equals("unknown"));
             }
             jobs.report(worker, report);
         }
         if (action.startsWith("inference_")) {
+            if (descriptor.getString("adapter").equals("scripted-v1")) throw new IllegalArgumentException("INFERENCE_REQUIRED");
             response.put("inference", inference.apply(request));
         }
+        response.put("protocolVersion", protocol).put("requestId", request.getString("requestId")).put("ok", true)
+                .put("cancellations", jobs.cancellations(worker));
         if (action.equals("poll")) {
-            JSONObject job = jobs.poll(worker, request.getString("instanceId"), request.getString("sessionId"), descriptor, 1, response.getBoolean("ready"));
+            JSONObject job = jobs.poll(worker, request.getString("instanceId"), request.getString("sessionId"), descriptor, 1,
+                    response.getBoolean("ready"), response, snapshot());
             if (job != null) {
                 response.put("job", job);
             }
         }
-        return response.put("protocolVersion", protocol).put("requestId", request.getString("requestId")).put("ok", true)
-                .put("cancellations", jobs.cancellations(worker));
+        return response;
     }
 
     /**
@@ -206,7 +210,7 @@ public final class ModelDispatcher {
             JSONObject w = out.getJSONObject(i);
             boolean healthy = Boolean.TRUE.equals(health.get(w.getString("workerId")));
             JSONObject d = descriptions.get(w.getString("workerId"));
-            boolean backendReady = d.optInt("protocolVersion", 2) == 3 ? inference.ready(d) : d.getString("model").equals("scripted");
+            boolean backendReady = !d.getString("adapter").equals("scripted-v1") ? inference.ready(d) : d.getString("model").equals("scripted");
             w.put("healthy", healthy).put("ready", w.getBoolean("ready") && healthy && backendReady).put("descriptor", d);
         }
         return out;
@@ -230,6 +234,23 @@ public final class ModelDispatcher {
         JSONObject generation = model.optJSONObject("generation");
         return generation == null || !generation.optBoolean("structuredInput", false) ||
                 descriptor.optBoolean("structuredInput", false);
+    }
+
+    public synchronized boolean ready(JSONObject model, Set<String> required) {
+        return capabilities(model).containsAll(required);
+    }
+
+    public synchronized Set<String> capabilities(JSONObject model) {
+        Set<String> result = new HashSet<>();
+        for (Object raw : snapshot()) {
+            JSONObject worker = (JSONObject) raw, descriptor = worker.getJSONObject("descriptor");
+            if (worker.getBoolean("ready") && descriptor.getString("model").equals(model.getString("id"))
+                    && descriptor.getString("adapter").equals(model.optString("adapter", "scripted-v1"))
+                    && interactionCompatible(model, descriptor)) {
+                for (Object capability : descriptor.getJSONArray("capabilities")) result.add((String) capability);
+            }
+        }
+        return result;
     }
 
     public synchronized boolean ready(JSONObject model) {
@@ -269,7 +290,7 @@ public final class ModelDispatcher {
             count[0]++;
             if (!busy.contains(worker.getString("workerId"))) count[1]++;
             if (!limits.containsKey(backend)) {
-                JSONObject limit = d.optInt("protocolVersion", 2) == 3 ? inference.capacity(d)
+                JSONObject limit = !d.getString("adapter").equals("scripted-v1") ? inference.capacity(d)
                         : new JSONObject().put("registered", d.getInt("capacity")).put("available", d.getInt("capacity"));
                 limits.put(backend, limit);
                 JSONArray groups = CapacityBudget.entries(limit);
@@ -354,7 +375,7 @@ public final class ModelDispatcher {
                 if (idle) {
                     processing[1]++;
                 }
-                if (d.optInt("protocolVersion", 2) == 3) {
+                if (!d.getString("adapter").equals("scripted-v1")) {
                     if (!row.models.containsKey(model)) {
                         row.models.put(model, inference.capacity(d));
                     }

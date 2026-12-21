@@ -1,0 +1,158 @@
+{
+  "type": "object",
+  "properties": {
+    "planVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000000
+    },
+    "strategy": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "subgoals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "objective": {
+            "type": "object",
+            "properties": {
+              "instruction": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32768
+              },
+              "attachmentIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "maxItems": 16
+              }
+            },
+            "required": [
+              "instruction",
+              "attachmentIds"
+            ],
+            "additionalProperties": false
+          },
+          "dependencies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            },
+            "maxItems": 64
+          },
+          "acceptance": {
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              "evidenceTypes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "maxItems": 64
+              },
+              "minEvidence": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              }
+            },
+            "required": [
+              "description",
+              "evidenceTypes",
+              "minEvidence"
+            ],
+            "additionalProperties": false
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            },
+            "maxItems": 64
+          },
+          "required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "objective",
+          "dependencies",
+          "acceptance",
+          "capabilities",
+          "required"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 64
+    },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "rounds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "toolCalls": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024
+        },
+        "activeMillis": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 21600000
+        }
+      },
+      "required": [
+        "rounds",
+        "toolCalls",
+        "activeMillis"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "planVersion",
+    "strategy",
+    "subgoals",
+    "budget"
+  ],
+  "additionalProperties": false
+}

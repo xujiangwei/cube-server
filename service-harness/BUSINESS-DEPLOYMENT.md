@@ -2,6 +2,26 @@
 
 本文统一说明数据查询、加工、单图分析、必需步骤检查与结构化报告的安装和人工运行顺序。基础服务与 dispatcher 配置见 [服务部署](README.md)，能力契约见 [业务数据](BUSINESS-DATA.md)和[执行检查与报告](WORKFLOW-REPORTS.md)，业务资源跨环境晋级见 [发布与回退](RELEASE-MANAGEMENT.md)。
 
+## 长任务部署与人工运行
+
+Task 的依赖图、规划、跨 run 预算与验收契约见[执行能力](EXECUTION.md#持久长任务)。持久调度与资源工具可独立部署，业务长作业另安装具体适配器。
+
+1. 在 JDK 8 下构建并成套更新 `cube-common-3.0.jar`、`cube-dispatcher-3.0.jar`、`cube-service-harness-3.0.jar`。按现有发布方式放入 common/dispatcher/Harness 各自目录，保留私有配置与数据库。需要业务 guard 时同时更新扩展 JAR，旧 guard 可继承 `checkTask` 默认实现。共享数据库的写入 JVM 使用匹配版本。
+2. 部署更新的 `config/harness-execution/`、`config/harness-tenant/`、主属性模板和完整 Python Harness 节点包，包含 `harness/contracts/`。将模型配置设为 `protocolVersion: 4`，`maxWireBytes: 262144`。逐单元保留独立 workerId、实例身份、runtimeDir、journal 和租约，Java 为每个 worker 配置 model/backend/容量。一个 service-harness JVM 可接多个 model 和 Runner 单元。
+3. 启动 Java，StoreBootstrap 自动完成 SQLite/MySQL 加性结构迁移与旧 run 的 `single-run` 投影。已有租户用包含 `runtime.tenant`、`runtime.actor` 的私有配置执行下列命令，expectedPolicyBindingVersion 取当前 `policy/default` 绑定版本。新策略保留原权限、技能和业务配额。新租户使用当前 default.json。需要收紧总体预算时发布调整过的 taskLimits。
+
+   ```powershell
+   java -cp "libs/*;cellets/*" cube.service.harness.runtime.RuntimeAdmin C:/private/harness.properties enable-tasks 3
+   ```
+
+4. 启动 Python 节点，核对 model.round 及 model.task-plan-v1、model.task-replan-v1、model.task-review-v1、model.task-summary-v1 能力、健康与实际可用容量。旧 v3 单元可继续承载单 run。启动更新后的 `harness/client/server.py` 并在客户端选择长任务模式。
+5. 需要长外部操作时安装受信 `ExternalExecutionProvider` 实现，或继承平台 `UnitGatewayProvider` 连接具体 UnitGateway。按 [TOOLS.md](TOOLS.md#持久外部作业与会话)配置 broker.providers 及私有参数，在获准技能工具中声明 executionMode。适配器负责实际 Service 路由、实例 incarnation、查询、取消和事件。通用桥接与账本随核心交付，具体业务操作由部署的适配器提供。
+6. 服务启动后提交“分别读取两份资料，再汇总”的 Task，检查两个根子目标并行、第三个等待依赖。观察计划版本、子 run、任务级累计预算和总体复核结果。保留 run 详情入口以核对原始工具证据。
+7. 执行中补充要求，在安全检查点观察 inputRevision 和重规划。触发相同参数错误三次后检查路线变化或 blocked 诊断。外部作业等待超过五分钟时检查 waiting_external、下次唤醒及处理槽释放，再验证回调和轮询重复送达只结算一次。取消任务后继续检查原物理执行对账。
+8. 刷新客户端与重启服务，按同一 Task ID、事件游标恢复。任务成功后继续输入应创建带 parentTaskId 的 successor Task，显式 evidenceReferences 才继承已确认父证据。审批与授权继续按新任务入口校验。真实业务数据、模型质量和生产容量在部署运行后逐项确认。
+
+默认 child run 为 16 轮、64 次工具、15 分钟墙钟和 10 分钟活动时间。Task 默认 24 小时墙钟、6 小时活动预算、256 轮、1024 次工具、16 次规划类调用和 32 次摘要。模型建议受 Java 预算与证据门禁约束。具体 API 见 [REST 文档源](../docs/rest-api/src/Harness.js)。
+
 ## 持续互动与会话
 
 1. 按[构建与安装](#构建与安装)部署匹配的 Java 组件和 Python Harness 节点。选择具备结构化输入能力的工作单元处理 `generation.structuredInput=true` 的任务。按[存储配置](STORE.md)让启动自检创建或升级消息、会话字段及索引。共享一个库的写入节点使用同一版本。
@@ -144,7 +164,7 @@ python -B scripts/build_package.py --dependency common/data=<获准digest> --dep
 4. 轮询 runs/events 至终态，查看 workflow.repair 与真实缺项。只有 succeeded 且 executionSettlement=confirmed 才作为成功答案；失败、取消、unknown 保留原事件。
 5. 检查 workflow.satisfied、report 的记录统计、逐记录观测、判断、时间信任标记与原图；空资料应有真实空 dataset 报告。保存版本、digest、policy target、runId 与现象，作为后续实际环境质量、性能与故障验证依据。
 
-一般巡检作者包与评估入口见 [patrol](../../patrol/README.md)。核心 JAR 更新后提供授权资源目录与结构化上下文压缩，须与上述 Python Runner 更新一并部署。先跑单页中文记录，确认完整 pageRef/datasetRef/mediaRef，再检查分页、空资料和失败恢复；不通过扩大 8 轮、32 工具、2 次修复或 5 分钟预算掩盖问题。多 worker 仍使用各自身份、目录、journal 与租约，升级按节点逐个 drain、对账、重启。
+一般巡检作者包与评估入口见 [patrol](../../patrol/README.md)。核心 JAR 提供授权资源目录与结构化上下文压缩，须与上述 Python Runner 配套部署。先跑单页中文记录，确认完整 pageRef/datasetRef/mediaRef，再检查分页、空资料和失败恢复。长目标使用 Task 依赖图与总体预算，单 run 使用当前固定配置。多 worker 使用各自身份、目录、journal 与租约，升级按节点逐个 drain、对账、重启。
 
 ## 通用文件工具部署
 

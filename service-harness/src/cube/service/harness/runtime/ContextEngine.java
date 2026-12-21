@@ -387,6 +387,9 @@ public final class ContextEngine {
                 .put("resources", resources.directory(identity, run))
                 .put("examples", new JSONObject().put("resource.read", new JSONObject()
                         .put("release", "<exact release from directory>").put("path", "<path in that release>").put("offset", 0).put("limit", 8192)))));
+        if (pin.has("taskContext")) {
+            messages.put(message("user", "task-continuity", pin.getJSONObject("taskContext")));
+        }
         JSONArray events = basis.getJSONArray("events");
         JSONObject request = null;
         Map<String, JSONObject> rounds = index(basis.getJSONArray("rounds")),
@@ -711,7 +714,6 @@ public final class ContextEngine {
         int baseByteLimit = policy.getInt("maxInputBytes") - policy.optInt("repairReserveBytes");
         long tokenLimit = baseTokenLimit;
         int byteLimit = baseByteLimit;
-        int jobLimit = 47744 - policy.optInt("repairReserveBytes");
         boolean pressure = false, targetReached = false;
         boolean targetUnreachable = false;
         int[] hardFitLimits = null;
@@ -774,12 +776,10 @@ public final class ContextEngine {
                 initialTokens = tokens;
                 initialBytes = Math.max(bytes, wireBytes);
             }
-            boolean hardFits = tokens <= tokenLimit && bytes <= byteLimit && wireBytes <= byteLimit && (wire == null || bytes <= jobLimit);
+            boolean hardFits = tokens <= tokenLimit && bytes <= byteLimit && wireBytes <= byteLimit;
             int trigger = policy.optInt("compressionTriggerPercent", 100), target = policy.optInt("compressionTargetPercent", 100);
-            if (earlyCompression && (tokens * 100 > tokenLimit * trigger || (long) Math.max(bytes, wireBytes) * 100 > (long) byteLimit * trigger
-                    || wire != null && (long) bytes * 100 > (long) jobLimit * trigger)) pressure = true;
-            targetReached = !pressure || tokens * 100 <= tokenLimit * target && (long) Math.max(bytes, wireBytes) * 100 <= (long) byteLimit * target
-                    && (wire == null || (long) bytes * 100 <= (long) jobLimit * target);
+            if (earlyCompression && (tokens * 100 > tokenLimit * trigger || (long) Math.max(bytes, wireBytes) * 100 > (long) byteLimit * trigger)) pressure = true;
+            targetReached = !pressure || tokens * 100 <= tokenLimit * target && (long) Math.max(bytes, wireBytes) * 100 <= (long) byteLimit * target;
             if (hardFits && (targetReached || targetUnreachable)) {
                 break;
             }

@@ -8,6 +8,9 @@ package cube.service.harness.store;
 
 import cube.service.harness.execution.ModelProfiles;
 import cube.service.harness.execution.ModelProtocol;
+import cube.service.harness.runtime.ExecutionProfiles;
+import java.util.Set;
+import cube.service.harness.runtime.RuntimeSupport;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -116,7 +119,7 @@ public final class ModelJobStore {
      * @param model  模型描述（id、adapter 等）
      * @return 新建或已存在的 harness_model_job 行
      * @throws StoreException INTENT_EVIDENCE_MISMATCH：权威 intent 缺失或与传入内容不一致
-     * @throws StoreException MODEL_REQUEST_TOO_LARGE：规范化请求超过 48000 字节
+     * @throws StoreException MODEL_REQUEST_TOO_LARGE：请求超过固定 profile 或传输预算
      */
     public JSONObject enqueue(Lease lease, JSONObject intent, JSONObject model) {
         return store.tx(
@@ -145,7 +148,9 @@ public final class ModelJobStore {
                     }
                     JSONObject payload = new JSONObject(intent.getString("payload_json"));
                     String request = canonical(payload.getJSONObject("request"));
-                    if (request.getBytes(StandardCharsets.UTF_8).length > 48000) {
+                    JSONObject config = first(rows(c, "SELECT config_json FROM harness_run_config WHERE run_id=?", lease.runId));
+                    int maxBytes = ExecutionProfiles.execution(new JSONObject(config.getString("config_json"))).getJSONObject("contextPolicy").getInt("maxInputBytes");
+                    if (request.getBytes(StandardCharsets.UTF_8).length > Math.min(262144, maxBytes)) {
                         throw new StoreException("MODEL_REQUEST_TOO_LARGE");
                     }
                     update(
@@ -194,6 +199,13 @@ public final class ModelJobStore {
             JSONObject descriptor,
             int workerCapacity,
             boolean healthy) {
+        return poll(worker, instance, session, descriptor, workerCapacity, healthy,
+                new JSONObject().put("protocolVersion", descriptor.optInt("protocolVersion", 2))
+                        .put("sessionId", session).put("cancellations", cancellations(worker)), new JSONArray());
+    }
+
+    public JSONObject poll(String worker, String instance, String session, JSONObject descriptor,
+                           int workerCapacity, boolean healthy, JSONObject envelope, JSONArray workers) {
         return store.tx(
                 c -> {
                     String backend = descriptor.getString("backendId");
@@ -212,7 +224,8 @@ public final class ModelJobStore {
                                             worker,
                                             instance));
                     if (existing != null) {
-                        return wire(existing);
+                        if (!fits(existing, descriptor, envelope)) envelope.put("cancellations", new JSONArray());
+                        return fits(existing, descriptor, envelope) ? wire(existing) : null;
                     }
                     if (!healthy) {
                         return null;
@@ -228,53 +241,104 @@ public final class ModelJobStore {
                                             "SELECT COUNT(*) AS n FROM harness_model_job WHERE worker_id=? AND actual_finished=0 AND status<>'queued'",
                                             worker))
                                     .getInt("n");
-                    if ((descriptor.optInt("protocolVersion", 2) == 2
+                    if ((descriptor.getString("adapter").equals("scripted-v1")
                             && occupied >= b.getInt("capacity"))
                             || own >= workerCapacity) {
                         return null;
                     }
                     String formatFilter = descriptor.optBoolean("structuredInput", false) ? "" : legacyFormatFilter;
-                    JSONObject job = first(rows(c,
+                    long afterCreated = Long.MIN_VALUE;
+                    String afterJob = "";
+                    while (true) {
+                        JSONArray queued = rows(c,
                             "SELECT j.* FROM harness_model_job j"
                                     + " WHERE j.status='queued' AND j.cancel_requested=0 AND j.model_id=? AND j.profile_digest=?"
                                     + formatFilter
+                                    + " AND j.required_capability IN (" + capabilitySql(descriptor) + ")"
+                                    + " AND (j.created_at>? OR j.created_at=? AND j.job_id>?)"
                                     + " AND EXISTS (SELECT 1 FROM harness_run r JOIN harness_round q ON q.run_id=r.run_id"
-                                    + " WHERE r.run_id=j.run_id AND r.state='running' AND q.intent_id=j.round_id"
+                                    + " WHERE r.run_id=j.run_id AND r.state IN ('running','task_control') AND q.intent_id=j.round_id"
                                     + " AND q.attempt=j.attempt AND q.input_revision=r.input_revision)"
-                                    + " ORDER BY j.created_at,j.job_id LIMIT 1" + lock,
-                            descriptor.getString("model"), ModelProfiles.adapterDigest(descriptor.getString("adapter"))));
-                    if (job == null) {
-                        return null;
+                                    + " ORDER BY j.created_at,j.job_id LIMIT 128" + lock,
+                            descriptor.getString("model"), ModelProfiles.adapterDigest(descriptor.getString("adapter")),
+                            afterCreated, afterCreated, afterJob);
+                        if (queued.length() == 0) return null;
+                        for (Object raw : queued) {
+                            JSONObject job = (JSONObject) raw;
+                            afterCreated = job.getLong("created_at");
+                            afterJob = job.getString("job_id");
+                            JSONObject current = store.run(c, job.getString("tenant"), job.getString("subject_id"), job.getString("run_id"), true);
+                            JSONObject roundInput = first(rows(c, "SELECT input_revision FROM harness_round WHERE run_id=? AND intent_id=? AND attempt=?", job.getString("run_id"), job.getString("round_id"), job.getInt("attempt")));
+                            if (!java.util.Arrays.asList("running", "task_control").contains(current.getString("state"))
+                                    || roundInput.getLong("input_revision") != current.getLong("input_revision")) {
+                                continue;
+                            }
+                            JSONObject candidate = new JSONObject(job.toString()).put("worker_id", worker).put("instance_id", instance).put("session_id", session).put("execution_protocol", descriptor.optInt("protocolVersion", 2));
+                            if (!fits(candidate, descriptor, envelope)) {
+                                if (workers.length() > 0 && !anyFits(job, workers, envelope)) {
+                                    JSONObject outcome = new JSONObject().put("status", "error").put("errorCode", "MODEL_REQUEST_TOO_LARGE")
+                                            .put("audit", new JSONArray()).put("cancellationObserved", false)
+                                            .put("usage", new JSONObject().put("input", 0).put("output", 0));
+                                    update(c, "UPDATE harness_model_job SET status='finished',actual_finished=1,outcome_json=?,finished_at=? WHERE job_id=? AND status='queued'",
+                                            canonical(outcome), store.now(c), job.getString("job_id"));
+                                    store.signalCoordinator(job.getString("run_id"));
+                                }
+                                continue;
+                            }
+                            if (update(
+                                    c,
+                                    "UPDATE harness_model_job SET backend_id=?,worker_id=?,instance_id=?,session_id=?,execution_protocol=?,status='assigned' WHERE job_id=? AND status='queued'",
+                                    backend,
+                                    worker,
+                                    instance,
+                                    session,
+                                    descriptor.optInt("protocolVersion", 2),
+                                    job.getString("job_id"))
+                                    != 1) {
+                                throw new StoreException("JOB_CLAIM_CONFLICT");
+                            }
+                            job.put("worker_id", worker)
+                                    .put("instance_id", instance)
+                                    .put("session_id", session)
+                                    .put("execution_protocol", descriptor.optInt("protocolVersion", 2));
+                            update(
+                                    c,
+                                    "UPDATE harness_model_job SET dispatched_at=? WHERE job_id=?",
+                                    store.now(c),
+                                    job.getString("job_id"));
+                            return wire(job);
+                        }
                     }
-                    JSONObject current = store.run(c, job.getString("tenant"), job.getString("subject_id"), job.getString("run_id"), true);
-                    JSONObject roundInput = first(rows(c, "SELECT input_revision FROM harness_round WHERE run_id=? AND intent_id=? AND attempt=?", job.getString("run_id"), job.getString("round_id"), job.getInt("attempt")));
-                    if (!current.getString("state").equals("running")
-                            || roundInput.getLong("input_revision") != current.getLong("input_revision")) {
-                        return null;
-                    }
-                    if (update(
-                            c,
-                            "UPDATE harness_model_job SET backend_id=?,worker_id=?,instance_id=?,session_id=?,execution_protocol=?,status='assigned' WHERE job_id=? AND status='queued'",
-                            backend,
-                            worker,
-                            instance,
-                            session,
-                            descriptor.optInt("protocolVersion", 2),
-                            job.getString("job_id"))
-                            != 1) {
-                        throw new StoreException("JOB_CLAIM_CONFLICT");
-                    }
-                    job.put("worker_id", worker)
-                            .put("instance_id", instance)
-                            .put("session_id", session)
-                            .put("execution_protocol", descriptor.optInt("protocolVersion", 2));
-                    update(
-                            c,
-                            "UPDATE harness_model_job SET dispatched_at=? WHERE job_id=?",
-                            store.now(c),
-                            job.getString("job_id"));
-                    return wire(job);
                 });
+    }
+
+    private static boolean fits(JSONObject job, JSONObject descriptor, JSONObject envelope) {
+        int inputBytes = job.getString("request_json").getBytes(StandardCharsets.UTF_8).length;
+        JSONObject response = new JSONObject(envelope.toString()).put("job", wire(job));
+        return inputBytes <= descriptor.optInt("maxInputBytes", 65536)
+                && canonical(response).getBytes(StandardCharsets.UTF_8).length <= Math.min(262144, descriptor.optInt("maxWireBytes", 262144));
+    }
+
+    private static boolean anyFits(JSONObject job, JSONArray workers, JSONObject envelope) {
+        for (Object raw : workers) {
+            JSONObject worker = (JSONObject) raw, descriptor = worker.getJSONObject("descriptor");
+            if (!worker.getBoolean("ready") || !descriptor.getString("model").equals(job.getString("model_id"))
+                    || !ModelProfiles.adapterDigest(descriptor.getString("adapter")).equals(job.getString("profile_digest"))
+                    || !RuntimeSupport.strings(descriptor.getJSONArray("capabilities")).contains(job.getString("required_capability"))) continue;
+            JSONObject request = new JSONObject(job.getString("request_json"));
+            if (request.optJSONObject("generation") != null && request.getJSONObject("generation").optBoolean("structuredInput")
+                    && !descriptor.optBoolean("structuredInput")) continue;
+            JSONObject candidate = new JSONObject(job.toString()).put("worker_id", worker.getString("workerId"))
+                    .put("instance_id", worker.getString("instanceId")).put("session_id", "00000000-0000-0000-0000-000000000000")
+                    .put("execution_protocol", descriptor.optInt("protocolVersion", 2));
+            // A lower-bound envelope avoids rejecting a queued job because of another
+            // worker's transient cancellation list or a longer request identifier.
+            JSONObject response = new JSONObject(envelope.toString()).put("sessionId", "00000000-0000-0000-0000-000000000000")
+                    .put("protocolVersion", descriptor.optInt("protocolVersion", 2)).put("requestId", "x")
+                    .put("cancellations", new JSONArray());
+            if (fits(candidate, descriptor, response)) return true;
+        }
+        return false;
     }
 
     /**
@@ -298,7 +362,18 @@ public final class ModelJobStore {
                         .put("workerId", j.getString("worker_id"))
                         .put("instanceId", j.getString("instance_id"))
                         .put("sessionId", j.getString("session_id"));
+        if (j.optInt("execution_protocol", 2) >= 4) result.put("purpose", j.getString("purpose")).put("requiredCapability", j.getString("required_capability"));
         return result;
+    }
+
+    private static String capabilitySql(JSONObject descriptor) {
+        Set<String> values = descriptor.has("capabilities") ? RuntimeSupport.strings(descriptor.getJSONArray("capabilities")) : java.util.Collections.singleton("model.round");
+        java.util.List<String> safe = new java.util.ArrayList<>();
+        for (String value : values) {
+            if (!value.matches("[A-Za-z0-9_.-]+")) throw new StoreException("TASK_CAPABILITY_INVALID");
+            safe.add("'" + value + "'");
+        }
+        return safe.isEmpty() ? "''" : String.join(",", safe);
     }
 
     /**
@@ -331,7 +406,7 @@ public final class ModelJobStore {
                             canonical(
                                     ModelProtocol.outcome(
                                             report.getString("outcomeJson"),
-                                            report.getBoolean("actualFinished")));
+                                            report.getBoolean("actualFinished"), j.getString("purpose")));
                     if (j.getInt("actual_finished") == 1) {
                         if (!j.getString("outcome_json").equals(result)
                                 || !report.getBoolean("actualFinished")) {
@@ -347,7 +422,7 @@ public final class ModelJobStore {
                     if (j.getString("status").equals("unknown")
                             && !report.getBoolean("actualFinished")
                             && !j.getString("outcome_json").equals(result)) {
-                        if (j.getInt("execution_protocol") == 3) {
+                        if (j.getInt("execution_protocol") >= 3) {
                             return null; // Java 已认证这一未决观察。
                         }
                         throw new StoreException("JOB_RESULT_CONFLICT");
@@ -523,14 +598,14 @@ public final class ModelJobStore {
                 c ->
                         rows(
                                 c,
-                                "SELECT r.run_id,r.tenant,r.subject_id FROM harness_run r WHERE " + (tenant == null ? "" : "r.tenant=? AND ") + "(r.state IN ('queued','running','reconciling','waiting_input','waiting_approval','cancelling') OR EXISTS (SELECT j.job_id FROM harness_model_job j JOIN harness_round q ON q.run_id=j.run_id AND q.intent_id=j.round_id AND q.attempt=j.attempt JOIN harness_usage u ON u.run_id=q.run_id AND u.round_id=q.intent_id AND u.attempt=q.attempt WHERE j.run_id=r.run_id AND j.actual_finished=1 AND (q.status<>'confirmed' OR (u.actual_input IS NULL AND j.outcome_json LIKE '%\"usage\":%'))) OR EXISTS (SELECT j.job_id FROM harness_tool_job j JOIN harness_tool_call q ON q.run_id=j.run_id AND q.intent_id=j.call_id AND q.attempt=j.attempt WHERE j.run_id=r.run_id AND j.actual_finished=1 AND q.status<>'confirmed')) ORDER BY r.created_at,r.run_id LIMIT "
+                                "SELECT r.run_id,r.tenant,r.subject_id FROM harness_run r WHERE r.state<>'task_control' AND " + (tenant == null ? "" : "r.tenant=? AND ") + "(r.state IN ('queued','running','reconciling','waiting_input','waiting_approval','waiting_external','cancelling') OR EXISTS (SELECT j.job_id FROM harness_model_job j JOIN harness_round q ON q.run_id=j.run_id AND q.intent_id=j.round_id AND q.attempt=j.attempt JOIN harness_usage u ON u.run_id=q.run_id AND u.round_id=q.intent_id AND u.attempt=q.attempt WHERE j.run_id=r.run_id AND j.actual_finished=1 AND (q.status<>'confirmed' OR (u.actual_input IS NULL AND j.outcome_json LIKE '%\"usage\":%'))) OR EXISTS (SELECT j.job_id FROM harness_tool_job j JOIN harness_tool_call q ON q.run_id=j.run_id AND q.intent_id=j.call_id AND q.attempt=j.attempt WHERE j.run_id=r.run_id AND j.actual_finished=1 AND q.status<>'confirmed')) ORDER BY r.created_at,r.run_id LIMIT "
                                         + Math.max(1, Math.min(256, limit)) + " OFFSET " + Math.max(0, offset),
                                 tenant == null ? new Object[0] : new Object[]{id(tenant)}));
     }
 
     public JSONObject coordinatorCandidate(String run) {
         return store.readOnly(c -> first(rows(c,
-                "SELECT run_id,tenant,subject_id FROM harness_run WHERE run_id=?", run)));
+                "SELECT run_id,tenant,subject_id FROM harness_run WHERE run_id=? AND state<>'task_control'", run)));
     }
 
     /**
@@ -545,7 +620,7 @@ public final class ModelJobStore {
                         first(
                                 rows(
                                         c,
-                                        "SELECT COUNT(*) AS n FROM harness_run WHERE tenant=? AND state IN ('queued','running','reconciling','waiting_input','waiting_approval','cancelling')",
+                                        "SELECT COUNT(*) AS n FROM harness_run WHERE tenant=? AND state IN ('queued','running','reconciling','waiting_input','waiting_approval','waiting_external','cancelling')",
                                         tenant))
                                 .getInt("n"));
     }
@@ -586,7 +661,7 @@ public final class ModelJobStore {
                             first(
                                     rows(
                                             c,
-                                            "SELECT COUNT(*) AS n FROM harness_run WHERE " + (tenant == null ? "" : "tenant=? AND ") + "state IN ('queued','running','reconciling','waiting_input','waiting_approval','cancelling')",
+                                            "SELECT COUNT(*) AS n FROM harness_run WHERE " + (tenant == null ? "" : "tenant=? AND ") + "state IN ('queued','running','reconciling','waiting_input','waiting_approval','waiting_external','cancelling')",
                                             tenant == null ? new Object[0] : new Object[]{tenant}))
                                     .getInt("n");
                     int model =
@@ -661,11 +736,19 @@ public final class ModelJobStore {
      * @return 已超时返回 true。
      */
     public boolean expired(String tenant, String subject, String run, long lifetime) {
-        return store.tx(
-                c ->
-                        store.now(c)
-                                - store.run(c, tenant, subject, run, false)
-                                .getLong("created_at")
-                                > lifetime);
+        return store.tx(c -> {
+            JSONObject row = store.run(c, tenant, subject, run, false);
+            long now = store.now(c);
+            long externalWait = 0;
+            if (!row.isNull("task_id")) {
+                JSONObject task = first(rows(c, "SELECT deadline_at,mode FROM harness_task WHERE task_id=?", row.getString("task_id")));
+                if (task != null && task.getString("mode").equals("managed")) {
+                    if (now >= task.getLong("deadline_at")) return true;
+                    externalWait = row.getLong("external_wait_accumulated_millis");
+                    if (row.getLong("external_wait_started_at") > 0) externalWait += Math.max(0, now - row.getLong("external_wait_started_at"));
+                }
+            }
+            return now - row.getLong("created_at") - externalWait >= lifetime;
+        });
     }
 }

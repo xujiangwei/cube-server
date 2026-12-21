@@ -2,7 +2,7 @@
 
 工具链路由 Java Coordinator/Broker、可信业务 provider 和 Python Runner 组成。Java 固定调用身份、权限、参数及执行意图；Runner 执行受控作业并持久保存结果，Java 在确认执行证据后推进任务。
 
-将全部 Unit 接入 Harness 的目标架构、操作清单和实现顺序见 [全量 Unit 工具接入方案](UNIT-TOOLS.md)。方案要求业务开发者使用统一契约，JVM 位置与内部传输由平台处理。该方案中的通用网关、写操作和会话控制为拟议能力，本文其余部分描述现有工具机制。
+将全部 Unit 接入 Harness 的目标架构、操作清单和实现顺序见 [全量 Unit 工具接入方案](UNIT-TOOLS.md)。方案要求业务开发者使用统一契约，JVM 位置与内部传输由平台处理。当前提供持久外部执行账本、`ExternalExecutionProvider` 和 `UnitGatewayProvider` 桥接，具体操作由部署安装的业务适配器提供。
 
 [Unit 操作目录与公共契约](../common/unit-tools/README.md)提供统一描述、Java/Python 摘要校验和源码覆盖检查。目录定义与当前可执行工具分别管理，安装描述不等于网关已支持派发。
 
@@ -57,6 +57,18 @@ provider 在 JVM 内运行，独立配置地址、密钥、operation 和策略�
 服务器状态示例见工作区 [server-status](../../skill/harness-packages/server-status/README.md)；Console 地址与认证在该 provider 独立配置。通用扩展见 [harness-extensions](../../skill/harness-extensions/README.md)。
 
 离线联调可显式启用 `mockconsole.query_status`，配置 `broker.mock.enabled/url/token/targets/fields`；仅访问 loopback Mock 服务。实际业务部署使用自己的 provider。
+
+## 持久外部作业与会话
+
+超过同步工具等待上限的操作实现 `ExternalExecutionProvider`，声明 `executionMode()` 为 `job` 或 `session`。Provider 使用同一注册配置，并沿用工具固定的权限、effect 和参数/结果 schema。工具入队后由 Java 持久执行账本直接驱动该 Provider，模型和 Runner 处理槽在等待期间释放。
+
+Provider 实现 `submit`、`queryExecution`、`readEvents` 和 `cancelExecution`。`submit` 接收宿主分配的 `executionRef`、请求摘要及期限，持久受理后通过回调交付进度或终态。回执携带相同的 `executionRef`、`requestHash`、实例 `incarnation` 和 `state`，完成回执另含 `result`。事件分页返回 `events` 与 `nextCursor`。所有查询、取消和结果交付均绑定原执行身份。
+
+`UnitGatewayProvider` 将上述接口连接到公共 `UnitGateway.submit/queryExecution/readEvents/cancel` 契约。业务扩展提供具体 gateway、请求转换、认证上下文、incarnation 以及 QueryProvider 的操作元数据，按现有方式安装 JAR 和私有配置。网关保存原幂等键并负责实际业务执行及回执恢复。
+
+run 等待时显示 `waiting_external`。回调优先，后台按 1 秒、5 秒、30 秒、5 分钟间隔有界轮询，Task 快照提供外部状态、事件游标和下次唤醒时间。外部等待计入 Task 墙钟期限，活动预算暂停累计。服务重启后查询原 `executionRef`，未知效果继续隔离并保留预留。回调、轮询和晚到结果依据执行引用与请求摘要幂等结算，结果保存失败时重试原回执。
+
+Task 取消会级联请求外部取消，物理终止回执到达后完成结算。详细任务预算、证据验收与恢复规则见 [EXECUTION.md](EXECUTION.md)。
 
 ## 工具数据流
 

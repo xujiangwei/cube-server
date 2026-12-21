@@ -1,0 +1,141 @@
+{
+  "type": "object",
+  "properties": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "instruction": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32768
+        },
+        "attachmentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "maxItems": 16
+        }
+      },
+      "required": [
+        "instruction",
+        "attachmentIds"
+      ],
+      "additionalProperties": false
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 257,
+      "pattern": "^[A-Za-z0-9_.:-]+(@[A-Za-z0-9_.:-]+)?$"
+    },
+    "runtime": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 257,
+      "pattern": "^[A-Za-z0-9_.:-]+(@[A-Za-z0-9_.:-]+)?$"
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128,
+        "pattern": "^[a-z][a-z0-9_.-]*/[a-z][a-z0-9_.-]*$"
+      },
+      "maxItems": 64
+    },
+    "maxParallel": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2
+    },
+    "deadlineMillis": {
+      "type": "integer",
+      "minimum": 60000,
+      "maximum": 86400000
+    },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "rounds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "toolCalls": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024
+        },
+        "planningCalls": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "summaryCalls": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32
+        },
+        "activeMillis": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 21600000
+        },
+        "inputBytes": {
+          "type": "integer",
+          "minimum": 4096,
+          "maximum": 262144
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "parentTaskId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_.:-]+$"
+    },
+    "evidenceReferences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "intent": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "resultHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "runId",
+          "intent",
+          "resultHash"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 128
+    }
+  },
+  "required": [
+    "input"
+  ],
+  "additionalProperties": false,
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}

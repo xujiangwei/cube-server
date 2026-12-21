@@ -44,7 +44,7 @@ public final class RuntimeAdmin {
      */
     public static void main(String[] args) throws Exception {
         if (args.length < 3) {
-            throw new IllegalArgumentException("RuntimeAdmin <private.properties> <validate|upload|export|profile|bind|lifecycle> <arguments...>");
+            throw new IllegalArgumentException("RuntimeAdmin <private.properties> <validate|upload|export|profile|bind|enable-tasks|lifecycle> <arguments...>");
         }
         Properties p = new Properties();
         try (InputStream in = Files.newInputStream(Paths.get(args[0]))) {
@@ -80,6 +80,10 @@ public final class RuntimeAdmin {
         }
         Object result;
         switch (args[1]) {
+            case "enable-tasks":
+                if (args.length != 3) throw new IllegalArgumentException("enable-tasks <expectedPolicyBindingVersion>");
+                result = catalog.enableTasks(tenant, Long.parseLong(args[2]));
+                break;
             // 只做静态校验，不落库。
             case "validate":
                 try (InputStream in = Files.newInputStream(Paths.get(args[2]))) {

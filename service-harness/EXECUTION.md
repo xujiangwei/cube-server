@@ -31,9 +31,65 @@ Python model worker 不直接连接模型 HTTP、不加载模型权重；模型�
 
 通用推进可启用账本派生任务状态和连续无进展检测。Coordinator 先对账所有物理执行与确认结果，再评估原有 final/报告门禁和待决输入，最后在新模型轮次前检查 `TASK_NO_PROGRESS`。相同不可变读取/参数错误达到固定阈值才停止；新输入、参数或证据打断连续重复。未知执行继续隔离并占用容量，不能通过更换 owner、重建上下文或触发循环检测获得自动重发。
 
-`contextPolicy.evidenceAdjustment` 在现有决策循环内增加明确的证据调整策略：校正已确认参数/引用错误，回读与补齐缺失证据，核对冲突来源的对象、时间、版本及权威规则，无法判断时保留冲突或询问用户。它不增加决策种类、工具授权或独立 planner/critic 调用，仍使用 final/tool_calls/need_input 和原执行上限。推理失败、权限失效及 unknown 继续按原规则处理，不能概括为任意错误均可自动恢复。
+`contextPolicy.evidenceAdjustment` 在单 run 决策循环内校正已确认参数与引用错误、回读缺失证据、核对冲突来源，无法判断时询问用户。该策略使用 final/tool_calls/need_input 和当前 run 的执行预算。跨 run 规划由下述持久 Task 协调器承担。
 
 每轮 checkpoint 与 round intent 持久保存 decisionObservation：输入版本、账本依据摘要、此前模型行动、近期确认结果及剩余额度；Trace 导出仅暴露工具名、身份引用和摘要，不包含原始参数/正文。观测同时用于基线和候选，不依赖某个 Python 单元的内存，不记录模型私有推理，也不自行证明策略变化的原因或语义收益。错误纠正关联、可选开关及兼容性见[执行配置](config/harness-execution/README.md)，独立行为复核见[评测方案](TRACE.md)。
+
+## 持久长任务
+
+`POST /harness/v1/tasks` 创建 `mode=managed` 的 Task，固定总体目标、输入修订、模型、执行器、租户策略和技能 release。初始返回 `planning`，后台依次执行规划、依赖调度、证据验收和总体复核。原 `/runs` 接口继续独立执行，旧数据迁移为 `mode=single-run` 的 Task 投影，保留原有 `completion=not-inferred` 语义。
+
+```mermaid
+flowchart LR
+    Goal[目标和输入修订] --> Plan[task.plan / task.replan]
+    Plan --> DAG[持久依赖图]
+    DAG --> A[child run A]
+    DAG --> B[child run B]
+    A --> Evidence[宿主确认的证据]
+    B --> Evidence
+    Evidence --> Review[task.review]
+    Review --> Guard[CompletionGuard 与物理账本]
+    Guard --> Result[总体结果或验收缺口]
+```
+
+每个计划版本保存规范化指纹、来源输入修订和证据摘要。Java 校验 schema、DAG 无环、能力、预算及版本。最多同时执行两个依赖已验收的子目标。子目标先通过受信工具证据验收，再解锁后继。child run 终止后，Task 根据剩余目标和预算决定接续或重规划，创建键绑定 task、subgoal、planVersion 和 generation。租约、fence、唯一约束和原子绑定保障重复扫描与崩溃后的幂等恢复。
+
+| 阶段 | worker 能力 | 输出 |
+| --- | --- | --- |
+| `task.plan` | `model.task-plan-v1` | 版本、子目标、依赖、验收条件、能力和预算建议 |
+| `task.replan` | `model.task-replan-v1` | 基础版本、变更操作、原因、下一批子目标和恢复动作 |
+| `task.review` | `model.task-review-v1` | 满足条件、缺失证据、引用及下一动作 |
+| `task.summary` | `model.task-summary-v1` | 来源 digest、进展、决策、未决事项和原始证据引用 |
+
+阶段调用复用 `InferenceGateway`、模型 profile、backend 容量和 worker 调度。模型 worker v4 支持这些阶段和 `model.round`，同一 JVM 可以接入多个同角色单元。v3 worker 保留单 run 执行能力。managed Task 准入要求匹配模型具备全部任务阶段能力，缺少时返回 `TASK_PLANNING_CAPABILITY_UNAVAILABLE`。
+
+### 预算与有界恢复
+
+| 范围 | 默认上限 |
+| --- | --- |
+| child run | 16 轮、64 次工具、15 分钟墙钟、10 分钟活动时间 |
+| Task | 24 小时墙钟、6 小时累计活动时间、256 轮、1024 次工具 |
+| 规划类调用 | 共 16 次，其中初始规划最多 4 次、重规划最多 8 次、最终复核最多 4 次 |
+| 语义摘要 | 32 次检查点调用 |
+| 输入 | 默认 128 KiB、最大 256 KiB，并受模型、worker 和完整传输 envelope 约束 |
+
+租户 `taskLimits` 和请求 `budget` 可收紧总体预算。执行轮次、工具和未知执行预留在同一 Task 账本内累计，child run 接续保留已用量。模型 token 用量独立记录估算和实际值。活动时间扣除持久等待，Task 墙钟期限持续推进。新建关联 successor Task 具有独立的总体目标与预算。
+
+同一读取或参数错误指纹连续三次触发 child run 的 `TASK_NO_PROGRESS`，Task 进入重规划。重规划必须改变规范化策略，指纹同时绑定计划、输入修订、证据摘要和未解决错误。单子目标最多三次恢复，Task 总计最多八次。策略未变化或恢复耗尽进入 `blocked` 并保存缺失条件。期限到达进入 `timed_out`，无法确认物理效果进入 `failed` 并保留 unknown 隔离记录。
+
+### 外部执行与上下文
+
+长工具在 manifest 声明 `executionMode=job` 或 `session`，由已安装的 `ExternalExecutionProvider` 或 `UnitGatewayProvider` 接入。Broker 先保存 executionRef、请求摘要、provider 和实例 incarnation，再提交操作。run 进入 `waiting_external` 后释放 run 租约、模型和工具处理槽。优先接受回调，兜底轮询间隔为 1 秒、5 秒、30 秒和 5 分钟。回调、轮询、取消和晚到回执按原引用去重。重启对账原 executionRef，unknown 持续隔离。接口和适配要求见 [TOOLS.md](TOOLS.md)。
+
+每个 child run 获得目标、约束、计划、已完成子目标、输入修订、未解决事项及证据引用。交接、外部执行完成和计划检查点可生成 `task.summary`，来源仅取原始状态与证据并校验 digest。摘要失败回退确定性工作记忆。`context.read_result` 支持按连续性中精确的 runId、intent、resultHash 回读已授权原始证据，继续执行权限和资源校验。Task 摘要使用总体摘要预算，原 `contextPolicy.semanticSummary` 开关控制单 run 内摘要。
+
+### 总体验收与用户控制
+
+Task 成功要求所有必需子目标已验收、所有物理执行可确认、活动等待清空，并通过任务范围 `CompletionGuard.checkTask`。模型复核提供建议，最终状态由 Java guard 与账本共同决定。旧 guard 继承默认实现，任务适配器向其提供带来源的聚合证据和当前输入修订。任务 guard 可读取固定需求资源，来源引用继续重新授权。
+
+`GET /tasks/{id}` 返回计划版本、子目标、子 run、预算、外部等待、恢复次数和验收缺口。`GET /tasks/{id}/events` 支持 `after` 或 `Last-Event-ID` 续读。`POST /tasks/{id}/messages` 在下一安全检查点触发新输入修订的重规划。终态后相同入口创建关联 successor Task，仅继承显式列入 `evidenceReferences` 的已确认父任务证据。审批、授权和未确认效果保持各自归属。`POST /tasks/{id}/cancel` 级联取消模型、child run、工具和外部执行。
+
+输入与产物引用固定至 Task 期限后 24 小时，终态时至少保留至终态后 24 小时，访问继续执行原权限和内容校验。部署、已有租户启用与人工操作顺序见 [BUSINESS-DEPLOYMENT.md](BUSINESS-DEPLOYMENT.md)。
 
 ## 部署配置
 

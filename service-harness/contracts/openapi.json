@@ -3386,6 +3386,308 @@
           }
         }
       }
+    },
+    "/harness/v1/tasks": {
+      "post": {
+        "summary": "Managed task /tasks",
+        "security": [
+          {
+            "HarnessBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/task-snapshot"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, idempotency or capability conflict"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "503": {
+            "description": "Required task phase capability unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/task-create"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/harness/v1/tasks/{taskId}": {
+      "get": {
+        "summary": "Managed task /tasks/{taskId}",
+        "security": [
+          {
+            "HarnessBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/task-snapshot"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, idempotency or capability conflict"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "503": {
+            "description": "Required task phase capability unavailable"
+          }
+        }
+      }
+    },
+    "/harness/v1/tasks/{taskId}/events": {
+      "get": {
+        "summary": "Managed task /tasks/{taskId}/events",
+        "security": [
+          {
+            "HarnessBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, idempotency or capability conflict"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "503": {
+            "description": "Required task phase capability unavailable"
+          }
+        }
+      }
+    },
+    "/harness/v1/tasks/{taskId}/messages": {
+      "post": {
+        "summary": "Managed task /tasks/{taskId}/messages",
+        "security": [
+          {
+            "HarnessBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/task-snapshot"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, idempotency or capability conflict"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "503": {
+            "description": "Required task phase capability unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/task-message"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/harness/v1/tasks/{taskId}/cancel": {
+      "post": {
+        "summary": "Managed task /tasks/{taskId}/cancel",
+        "security": [
+          {
+            "HarnessBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/task-snapshot"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, idempotency or capability conflict"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "503": {
+            "description": "Required task phase capability unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/task-cancel"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3944,12 +4246,25 @@
           "conversationInstructions": {
             "type": "string",
             "maxLength": 4096
+          },
+          "taskId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "subgoalId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
           }
         },
         "required": [
           "input"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "run-message": {
         "oneOf": [
@@ -4635,7 +4950,9 @@
               "succeeded",
               "failed",
               "cancelled",
-              "timed_out"
+              "timed_out",
+              "waiting_external",
+              "task_control"
             ]
           },
           "executionSettlement": {
@@ -4769,6 +5086,23 @@
               "tools"
             ],
             "additionalProperties": false
+          },
+          "taskId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "subgoalId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "planVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
           }
         },
         "required": [
@@ -4779,7 +5113,8 @@
           "executionSettlement",
           "executionProfileVersion"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "selection": {
         "type": "object",
@@ -5930,6 +6265,1527 @@
         ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "task-plan": {
+        "type": "object",
+        "properties": {
+          "planVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000
+          },
+          "strategy": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "subgoals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "objective": {
+                  "type": "object",
+                  "properties": {
+                    "instruction": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32768
+                    },
+                    "attachmentIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9_.:-]+$"
+                      },
+                      "maxItems": 16
+                    }
+                  },
+                  "required": [
+                    "instruction",
+                    "attachmentIds"
+                  ],
+                  "additionalProperties": false
+                },
+                "dependencies": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_.:-]+$"
+                  },
+                  "maxItems": 64
+                },
+                "acceptance": {
+                  "type": "object",
+                  "properties": {
+                    "description": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2048
+                    },
+                    "evidenceTypes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9_.:-]+$"
+                      },
+                      "maxItems": 64
+                    },
+                    "minEvidence": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 64
+                    }
+                  },
+                  "required": [
+                    "description",
+                    "evidenceTypes",
+                    "minEvidence"
+                  ],
+                  "additionalProperties": false
+                },
+                "capabilities": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_.:-]+$"
+                  },
+                  "maxItems": 64
+                },
+                "required": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "objective",
+                "dependencies",
+                "acceptance",
+                "capabilities",
+                "required"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 64
+          },
+          "budget": {
+            "type": "object",
+            "properties": {
+              "rounds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 256
+              },
+              "toolCalls": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1024
+              },
+              "activeMillis": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 21600000
+              }
+            },
+            "required": [
+              "rounds",
+              "toolCalls",
+              "activeMillis"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "planVersion",
+          "strategy",
+          "subgoals",
+          "budget"
+        ],
+        "additionalProperties": false
+      },
+      "task-replan": {
+        "type": "object",
+        "properties": {
+          "basePlanVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000
+          },
+          "planVersion": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 1000000000
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "type": "string",
+                  "enum": [
+                    "upsert",
+                    "remove"
+                  ]
+                },
+                "subgoalId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "subgoal": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_.:-]+$"
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    },
+                    "objective": {
+                      "type": "object",
+                      "properties": {
+                        "instruction": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 32768
+                        },
+                        "attachmentIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 128,
+                            "pattern": "^[A-Za-z0-9_.:-]+$"
+                          },
+                          "maxItems": 16
+                        }
+                      },
+                      "required": [
+                        "instruction",
+                        "attachmentIds"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "dependencies": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9_.:-]+$"
+                      },
+                      "maxItems": 64
+                    },
+                    "acceptance": {
+                      "type": "object",
+                      "properties": {
+                        "description": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2048
+                        },
+                        "evidenceTypes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 128,
+                            "pattern": "^[A-Za-z0-9_.:-]+$"
+                          },
+                          "maxItems": 64
+                        },
+                        "minEvidence": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 64
+                        }
+                      },
+                      "required": [
+                        "description",
+                        "evidenceTypes",
+                        "minEvidence"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "capabilities": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9_.:-]+$"
+                      },
+                      "maxItems": 64
+                    },
+                    "required": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "objective",
+                    "dependencies",
+                    "acceptance",
+                    "capabilities",
+                    "required"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "operation",
+                "subgoalId"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 64
+          },
+          "nextSubgoals": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            },
+            "maxItems": 64
+          },
+          "recoveryActions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "subgoalId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "retry",
+                    "split",
+                    "change_route",
+                    "wait_user"
+                  ]
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                }
+              },
+              "required": [
+                "subgoalId",
+                "action",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 64
+          },
+          "budget": {
+            "type": "object",
+            "properties": {
+              "rounds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 256
+              },
+              "toolCalls": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1024
+              },
+              "activeMillis": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 21600000
+              }
+            },
+            "required": [
+              "rounds",
+              "toolCalls",
+              "activeMillis"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "basePlanVersion",
+          "planVersion",
+          "reason",
+          "changes",
+          "nextSubgoals",
+          "recoveryActions",
+          "budget"
+        ],
+        "additionalProperties": false
+      },
+      "task-review": {
+        "type": "object",
+        "properties": {
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "satisfied",
+              "incomplete",
+              "blocked"
+            ]
+          },
+          "satisfiedConditions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "maxItems": 64
+          },
+          "missingEvidence": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "maxItems": 64
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "runId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "intent": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "resultHash": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                }
+              },
+              "required": [
+                "runId",
+                "intent",
+                "resultHash"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 128
+          },
+          "nextAction": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "replan",
+              "wait_user"
+            ]
+          }
+        },
+        "required": [
+          "verdict",
+          "satisfiedConditions",
+          "missingEvidence",
+          "evidence",
+          "nextAction"
+        ],
+        "additionalProperties": false
+      },
+      "task-summary": {
+        "type": "object",
+        "properties": {
+          "sourceDigest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "progress": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "maxItems": 32
+          },
+          "openItems": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "maxItems": 32
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "runId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "intent": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "resultHash": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                }
+              },
+              "required": [
+                "runId",
+                "intent",
+                "resultHash"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 128
+          }
+        },
+        "required": [
+          "sourceDigest",
+          "progress",
+          "decisions",
+          "openItems",
+          "evidence"
+        ],
+        "additionalProperties": false
+      },
+      "task-create": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "object",
+            "properties": {
+              "instruction": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32768
+              },
+              "attachmentIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "maxItems": 16
+              }
+            },
+            "required": [
+              "instruction",
+              "attachmentIds"
+            ],
+            "additionalProperties": false
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 257,
+            "pattern": "^[A-Za-z0-9_.:-]+(@[A-Za-z0-9_.:-]+)?$"
+          },
+          "runtime": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 257,
+            "pattern": "^[A-Za-z0-9_.:-]+(@[A-Za-z0-9_.:-]+)?$"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[a-z][a-z0-9_.-]*/[a-z][a-z0-9_.-]*$"
+            },
+            "maxItems": 64
+          },
+          "maxParallel": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2
+          },
+          "deadlineMillis": {
+            "type": "integer",
+            "minimum": 60000,
+            "maximum": 86400000
+          },
+          "budget": {
+            "type": "object",
+            "properties": {
+              "rounds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 256
+              },
+              "toolCalls": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1024
+              },
+              "planningCalls": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16
+              },
+              "summaryCalls": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32
+              },
+              "activeMillis": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 21600000
+              },
+              "inputBytes": {
+                "type": "integer",
+                "minimum": 4096,
+                "maximum": 262144
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "parentTaskId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "evidenceReferences": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "runId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "intent": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "resultHash": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                }
+              },
+              "required": [
+                "runId",
+                "intent",
+                "resultHash"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 128
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "task-message": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "object",
+            "properties": {
+              "instruction": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32768
+              },
+              "attachmentIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "maxItems": 16
+              }
+            },
+            "required": [
+              "instruction",
+              "attachmentIds"
+            ],
+            "additionalProperties": false
+          },
+          "evidenceReferences": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "runId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "intent": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "resultHash": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                }
+              },
+              "required": [
+                "runId",
+                "intent",
+                "resultHash"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 128
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": false
+      },
+      "task-event": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "eventSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "taskVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "occurredAt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1
+          },
+          "data": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "taskId",
+          "eventSeq",
+          "taskVersion",
+          "type",
+          "occurredAt",
+          "schemaVersion",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "task-snapshot": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "planning",
+              "running",
+              "replanning",
+              "reviewing",
+              "blocked",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "timed_out"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "managed",
+              "single-run"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "eventSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "goal": {
+            "type": "object",
+            "properties": {
+              "instruction": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32768
+              },
+              "attachmentIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "maxItems": 16
+              }
+            },
+            "required": [
+              "instruction",
+              "attachmentIds"
+            ],
+            "additionalProperties": false
+          },
+          "inputRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "plannedInputRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "planVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "plan": {
+            "type": "object"
+          },
+          "subgoals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "starting",
+                    "running",
+                    "accepted",
+                    "needs_recovery",
+                    "superseded"
+                  ]
+                },
+                "dependencies": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_.:-]+$"
+                  },
+                  "maxItems": 64
+                },
+                "acceptance": {
+                  "type": "object",
+                  "properties": {
+                    "description": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2048
+                    },
+                    "evidenceTypes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9_.:-]+$"
+                      },
+                      "maxItems": 64
+                    },
+                    "minEvidence": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 64
+                    }
+                  },
+                  "required": [
+                    "description",
+                    "evidenceTypes",
+                    "minEvidence"
+                  ],
+                  "additionalProperties": false
+                },
+                "capabilities": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_.:-]+$"
+                  },
+                  "maxItems": 64
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "generation": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000000
+                },
+                "recoveryAttempts": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000000
+                },
+                "runId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "planVersion": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000000
+                },
+                "evidence": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  },
+                  "maxItems": 1024
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "state",
+                "dependencies",
+                "acceptance",
+                "capabilities",
+                "required",
+                "generation",
+                "recoveryAttempts",
+                "planVersion",
+                "evidence"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 64
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "maxItems": 1024
+          },
+          "budget": {
+            "type": "object"
+          },
+          "usage": {
+            "type": "object"
+          },
+          "waiting": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "maxItems": 1024
+          },
+          "activeChildren": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "maxParallel": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2
+          },
+          "recoveryAttempts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "deadlineAt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "completion": {
+            "type": "object"
+          },
+          "lastError": {
+            "type": "object"
+          },
+          "parentTaskId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "createdAt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "updatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "taskId",
+          "state",
+          "mode",
+          "version",
+          "eventSeq",
+          "goal",
+          "inputRevision",
+          "plannedInputRevision",
+          "planVersion",
+          "plan",
+          "subgoals",
+          "runs",
+          "budget",
+          "usage",
+          "waiting",
+          "activeChildren",
+          "maxParallel",
+          "recoveryAttempts",
+          "deadlineAt",
+          "completion",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "task-plan-request": {
+        "type": "object",
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "task.plan"
+            ]
+          },
+          "taskId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "planVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "phaseSequence": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32
+          },
+          "inputRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sourceDigest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "taskContext": {
+            "type": "object"
+          },
+          "responseSchema": {
+            "type": "object"
+          },
+          "generation": {
+            "type": "object",
+            "properties": {
+              "temperature": {
+                "type": "integer",
+                "enum": [
+                  0
+                ]
+              },
+              "topP": {
+                "type": "integer",
+                "enum": [
+                  1
+                ]
+              },
+              "stream": {
+                "type": "boolean"
+              },
+              "maxRepairs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 0
+              },
+              "toolNameStyle": {
+                "type": "string",
+                "enum": [
+                  "hashed-v1",
+                  "readable-v1"
+                ]
+              },
+              "structuredInput": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "maxRepairs"
+            ],
+            "additionalProperties": false
+          },
+          "maxRepairs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 0
+          },
+          "outputReserve": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1048576
+          }
+        },
+        "required": [
+          "purpose",
+          "taskId",
+          "planVersion",
+          "phaseSequence",
+          "inputRevision",
+          "sourceDigest",
+          "taskContext",
+          "responseSchema",
+          "generation",
+          "maxRepairs",
+          "outputReserve"
+        ],
+        "additionalProperties": false
+      },
+      "task-replan-request": {
+        "type": "object",
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "task.replan"
+            ]
+          },
+          "taskId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "planVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000
+          },
+          "phaseSequence": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32
+          },
+          "inputRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sourceDigest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "taskContext": {
+            "type": "object"
+          },
+          "responseSchema": {
+            "type": "object"
+          },
+          "generation": {
+            "type": "object",
+            "properties": {
+              "temperature": {
+                "type": "integer",
+                "enum": [
+                  0
+                ]
+              },
+              "topP": {
+                "type": "integer",
+                "enum": [
+                  1
+                ]
+              },
+              "stream": {
+                "type": "boolean"
+              },
+              "maxRepairs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 0
+              },
+              "toolNameStyle": {
+                "type": "string",
+                "enum": [
+                  "hashed-v1",
+                  "readable-v1"
+                ]
+              },
+              "structuredInput": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "maxRepairs"
+            ],
+            "additionalProperties": false
+          },
+          "maxRepairs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 0
+          },
+          "outputReserve": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1048576
+          }
+        },
+        "required": [
+          "purpose",
+          "taskId",
+          "planVersion",
+          "phaseSequence",
+          "inputRevision",
+          "sourceDigest",
+          "taskContext",
+          "responseSchema",
+          "generation",
+          "maxRepairs",
+          "outputReserve"
+        ],
+        "additionalProperties": false
+      },
+      "task-review-request": {
+        "type": "object",
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "task.review"
+            ]
+          },
+          "taskId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "planVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000
+          },
+          "phaseSequence": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32
+          },
+          "inputRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sourceDigest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "taskContext": {
+            "type": "object"
+          },
+          "responseSchema": {
+            "type": "object"
+          },
+          "generation": {
+            "type": "object",
+            "properties": {
+              "temperature": {
+                "type": "integer",
+                "enum": [
+                  0
+                ]
+              },
+              "topP": {
+                "type": "integer",
+                "enum": [
+                  1
+                ]
+              },
+              "stream": {
+                "type": "boolean"
+              },
+              "maxRepairs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 0
+              },
+              "toolNameStyle": {
+                "type": "string",
+                "enum": [
+                  "hashed-v1",
+                  "readable-v1"
+                ]
+              },
+              "structuredInput": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "maxRepairs"
+            ],
+            "additionalProperties": false
+          },
+          "maxRepairs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 0
+          },
+          "outputReserve": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1048576
+          }
+        },
+        "required": [
+          "purpose",
+          "taskId",
+          "planVersion",
+          "phaseSequence",
+          "inputRevision",
+          "sourceDigest",
+          "taskContext",
+          "responseSchema",
+          "generation",
+          "maxRepairs",
+          "outputReserve"
+        ],
+        "additionalProperties": false
+      },
+      "task-summary-request": {
+        "type": "object",
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "task.summary"
+            ]
+          },
+          "taskId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "planVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000
+          },
+          "phaseSequence": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32
+          },
+          "inputRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sourceDigest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "taskContext": {
+            "type": "object"
+          },
+          "responseSchema": {
+            "type": "object"
+          },
+          "generation": {
+            "type": "object",
+            "properties": {
+              "temperature": {
+                "type": "integer",
+                "enum": [
+                  0
+                ]
+              },
+              "topP": {
+                "type": "integer",
+                "enum": [
+                  1
+                ]
+              },
+              "stream": {
+                "type": "boolean"
+              },
+              "maxRepairs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 0
+              },
+              "toolNameStyle": {
+                "type": "string",
+                "enum": [
+                  "hashed-v1",
+                  "readable-v1"
+                ]
+              },
+              "structuredInput": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "maxRepairs"
+            ],
+            "additionalProperties": false
+          },
+          "maxRepairs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 0
+          },
+          "outputReserve": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1048576
+          }
+        },
+        "required": [
+          "purpose",
+          "taskId",
+          "planVersion",
+          "phaseSequence",
+          "inputRevision",
+          "sourceDigest",
+          "taskContext",
+          "responseSchema",
+          "generation",
+          "maxRepairs",
+          "outputReserve"
+        ],
+        "additionalProperties": false
+      },
+      "task-cancel": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
       }
     }
   }

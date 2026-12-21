@@ -2,7 +2,7 @@
   "contextPolicy": {
     "budgetVersion": "transport-bytes-v1",
     "compaction": "extractive-v1",
-    "maxInputBytes": 48000,
+    "maxInputBytes": 131072,
     "maxSourceChars": 4096,
     "outputReserve": 2048,
     "version": "context-v1",
@@ -23,11 +23,12 @@
     "finalWireGuard": true
   },
   "executionLimits": {
-    "maxLifetimeMillis": 300000,
+    "maxLifetimeMillis": 900000,
     "maxRepairs": 2,
-    "maxRounds": 8,
-    "maxTools": 32,
-    "maxRepeatedCalls": 3
+    "maxRounds": 16,
+    "maxTools": 64,
+    "maxRepeatedCalls": 3,
+    "maxActiveMillis": 600000
   },
   "id": "server-default",
   "kind": "execution",

@@ -1,0 +1,78 @@
+{
+  "type": "object",
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "satisfied",
+        "incomplete",
+        "blocked"
+      ]
+    },
+    "satisfiedConditions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2048
+      },
+      "maxItems": 64
+    },
+    "missingEvidence": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2048
+      },
+      "maxItems": 64
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "intent": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "resultHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "runId",
+          "intent",
+          "resultHash"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 128
+    },
+    "nextAction": {
+      "type": "string",
+      "enum": [
+        "complete",
+        "replan",
+        "wait_user"
+      ]
+    }
+  },
+  "required": [
+    "verdict",
+    "satisfiedConditions",
+    "missingEvidence",
+    "evidence",
+    "nextAction"
+  ],
+  "additionalProperties": false
+}

@@ -23,6 +23,7 @@ import cube.service.harness.store.MessageStore;
 import cube.service.harness.store.ModelJobStore;
 import cube.service.harness.store.StoreException;
 import cube.service.harness.store.ToolJobStore;
+import cube.service.harness.store.TaskStore;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -497,6 +498,9 @@ public final class RunCoordinator implements AutoCloseable {
         activeLease = leases.get(run);
         try {
             new RunStep(identity).step(run);
+        } catch (StoreException error) {
+            if (!Arrays.asList("TASK_REPLAN_CHECKPOINT", "TASK_BUDGET_EXHAUSTED", "TASK_DEADLINE_EXCEEDED", "TASK_STOPPED").contains(error.code)) throw error;
+            new RunStep(identity).stopTask(run, error.code);
         } finally {
             activeLease = null;
         }
@@ -773,10 +777,22 @@ public final class RunCoordinator implements AutoCloseable {
          * @param run run 标识
          * @throws Exception 存储访问或状态转换失败时向上传播
          */
+        private void stopTask(String run, String code) {
+            JSONObject current = state(run);
+            if (TaskStore.terminal(current.getString("state"))) return;
+            JdbcRunStore.Lease lease = leases.get(run);
+            if (lease == null) {
+                lease = store.acquire(identity.tenant, identity.subject, run, owner, current.getLong("version"), RUN_LEASE_MILLIS);
+                leases.put(run, lease);
+            }
+            finish(lease, "failed", "confirmed", new JSONObject().put("errorCode", code));
+        }
+
         private void step(String run) throws Exception {
             JSONObject read = store.read(identity.tenant, identity.subject, run);
             JSONObject s = read.getJSONObject("snapshot");
             String state = s.getString("state");
+            if (state.equals("task_control")) return;
             boolean cancelling = state.equals("cancelling");
             boolean terminal =
                     Arrays.asList("succeeded", "failed", "cancelled", "timed_out").contains(state);
@@ -800,6 +816,11 @@ public final class RunCoordinator implements AutoCloseable {
             boolean expired =
                     jobs.expired(identity.tenant, identity.subject, run, limits.getLong("maxLifetimeMillis"))
                             || jobs.activeExpired(identity.tenant, identity.subject, run, limits.optLong("maxActiveMillis", limits.getLong("maxLifetimeMillis")));
+            String checkpoint = new TaskStore(store, false).checkpoint(identity.tenant, identity.subject, run);
+            if (!checkpoint.isEmpty() && Arrays.asList("queued", "waiting_input", "waiting_approval").contains(state)) {
+                stopTask(run, checkpoint);
+                return;
+            }
             if (Arrays.asList("waiting_input", "waiting_approval").contains(state) && !expired) {
                 JSONObject wait =
                         controls == null ? null : controls.current(identity.tenant, identity.subject, run);
@@ -807,6 +828,11 @@ public final class RunCoordinator implements AutoCloseable {
                     return;
                 }
                 expired = true;
+            }
+            if (state.equals("waiting_external") && !expired && !cancelling && !terminal) {
+                JdbcRunStore.Lease waitingLease = leases.remove(run);
+                if (waitingLease != null) store.release(waitingLease, version(run));
+                return;
             }
             JdbcRunStore.Lease l = leases.get(run);
             if (l == null) {
@@ -929,6 +955,8 @@ public final class RunCoordinator implements AutoCloseable {
                 fail(l, "REPAIR_LIMIT_EXCEEDED", state(run).optLong("inputRevision", 0));
                 return;
             }
+            checkpoint = new TaskStore(store, false).checkpoint(identity.tenant, identity.subject, run);
+            if (!checkpoint.isEmpty()) { stopTask(run, checkpoint); return; }
             // 宿主工作流使用持久输入与已确认事实，走普通工具 intent 与预算，
             // 绝不伪造模型 round 或回执。
             JSONObject planning = null;
@@ -1136,6 +1164,8 @@ public final class RunCoordinator implements AutoCloseable {
                     }
                 }
             }
+            checkpoint = new TaskStore(store, false).checkpoint(identity.tenant, identity.subject, run);
+            if (!checkpoint.isEmpty()) { stopTask(run, checkpoint); return; }
             long assemblyRevision = state(run).optLong("inputRevision", 0);
             JSONObject snapshot;
             try {

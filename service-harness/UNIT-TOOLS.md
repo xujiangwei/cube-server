@@ -1,6 +1,6 @@
 # 全量 Unit 的 Harness 工具接入方案
 
-本文规定将现有全部 Unit 的业务操作接入 Harness 的目标架构、配置契约、实现顺序和交付条件。[操作目录与公共契约](../common/unit-tools/README.md)提供已落地的描述和接口；本文的网关执行链路、新工具及配套配置仍按下述方案实现。实际可执行的工具以 [TOOLS.md](TOOLS.md) 和 [通用工具包](../service-harness-skill/README.md) 为准。
+本文规定将现有全部 Unit 的业务操作接入 Harness 的目标架构、配置契约、实现顺序和交付条件。[操作目录与公共契约](../common/unit-tools/README.md)提供已落地的描述和接口。Harness 已提供 Task 协调器、持久外部执行账本、`ExternalExecutionProvider` 及 `UnitGatewayProvider` 桥接，公共网关支持 `submit/queryExecution/readEvents/cancel`。具体 Unit 操作、全量工具生成和业务写入适配按下述契约接入。实际可执行的工具以 [TOOLS.md](TOOLS.md) 和 [通用工具包](../service-harness-skill/README.md) 为准。
 
 已上线的代码路径中，`common.ocr.recognize` 与 `common.transcription.recognize` 通过同 JVM 媒体桥复用 OmniPerception 和 Speech；它们继承现有的容量预留、物理派发记录、回执及未知状态对账。安装要求与可执行参数分别见[部署](BUSINESS-DEPLOYMENT.md#通用文件工具部署)和[工具契约](FILE-PROCESSING.md)。
 
@@ -49,7 +49,7 @@
 | 工具包与 Provider schema 精确匹配 | `QueryProviders`、`ToolBroker`、包 manifest | 由同一操作描述生成 schema、Provider 绑定和签名工具包 |
 | 当前工具只允许 read-only | `package-manifest.json`、`PackageRepository`、`ToolBroker.enqueue` | 增加业务写入、会话控制及对应审批和结算契约 |
 | 有媒体预留、推理账本和插件容量管理 | `ProviderStore`、`InferenceStore`、Service 内现有调度器 | 统一物理容量归属，避免不同入口重复占槽或绕开占用 |
-| 普通工具有等待上限 | 默认 30 秒；协商 `provider-await-v1` 后最长 290000 毫秒 | 有限调用继续使用既有等待；长作业和视频会话使用持久任务 |
+| 同步等待与持久外部执行 | 同步默认 30 秒，协商 `provider-await-v1` 后最长 290000 毫秒；`ExternalExecutionStore` 保存 job/session | 长操作经 `UnitGatewayProvider` 连接具体业务网关，回调与轮询恢复原执行 |
 | 文件产物主要为文本 | `FileService`、`ProviderInvocation.textArtifact` | 增加二进制输入/产物、受控传输和大结果引用 |
 
 配套 Python 工程的 `cube/unit_registry.py` 当前登记 14 个内置 Unit；`wire_names` 为空的单元使用专门的服务属性和 Action，不能假定统一调用 `execute()` 就能覆盖。另有 CV Service 端点和插件注册表。
@@ -178,6 +178,8 @@ Harness worker 与模型 Unit 保持不同身份体系：前者继续使用独�
 部署侧的全量工具导出由目录统一管理，实际接入仍须满足本文的执行与对账条件；私有策略配置哪些操作可供哪个租户使用。旧 `capability.allowed.units`、`harness.media.units` 和 dedicated 开关通过迁移器转换为新策略与资源绑定，迁移结果保持原授权范围；需要全量使用的租户再由管理面配置相应权限。
 
 ## 执行、长任务与恢复
+
+Task 平台通过 `/harness/v1/tasks` 提供规划、依赖图、跨 run 接续和总体验收，默认最多两个并行子目标。长操作在 `harness_external_execution` 保存执行引用、请求摘要、实例 incarnation、事件游标、下次唤醒时间和终态。`waiting_external` 释放模型与工具处理槽，默认 Task 墙钟期限为 24 小时，活动预算为 6 小时。已交付接口、Provider 注册方式及配置见 [TOOLS.md](TOOLS.md#持久外部作业与会话)，任务状态与预算规则见 [EXECUTION.md](EXECUTION.md)。
 
 网关提供 `listOperations`、`describeOperation`、`submit`、`queryExecution`、`readEvents`、`cancel` 等平台内部契约，不作为业务开发者另行对接的接口。普通工具使用 submit 后有界等待；长作业与会话由操作工具创建持久执行，返回受控 `executionRef`。
 

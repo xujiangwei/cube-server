@@ -147,11 +147,13 @@ public final class ProviderInvocation {
     public boolean cancelled() {
         JSONObject j = jobs.job(jobId);
         JSONObject r = jobs.currentRun(job);
+        boolean external = !new JSONObject(job.getString("definition_json")).getJSONObject("tool").optString("executionMode", "sync").equals("sync");
+        String state = r.getJSONObject("snapshot").getString("state");
         return Thread.currentThread().isInterrupted()
                 || j.getInt("cancel_requested") != 0
                 || jobs.revoked(j)
-                || r.getLong("fence") != job.getLong("origin_fence")
-                || !r.getJSONObject("snapshot").getString("state").equals("running")
+                || !external && r.getLong("fence") != job.getLong("origin_fence")
+                || !(state.equals("running") || external && state.equals("waiting_external"))
                 || jobs.remainingMillis(job) == 0;
     }
 
@@ -455,8 +457,11 @@ public final class ProviderInvocation {
             throw new StoreException("TOOL_CANCELLED");
         }
         JSONObject r = jobs.currentRun(job);
+        boolean external = !new JSONObject(job.getString("definition_json")).getJSONObject("tool")
+                .optString("executionMode", "sync").equals("sync");
         return new JdbcRunStore.Lease(
-                tenant, subject, runId, r.getString("owner"), job.getLong("origin_fence"));
+                tenant, subject, runId, external ? jobId : r.getString("owner"),
+                job.getLong("origin_fence"), external ? jobId : null);
     }
 
     /**

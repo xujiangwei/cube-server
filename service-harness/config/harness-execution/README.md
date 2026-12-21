@@ -6,6 +6,14 @@
 
 完整互动语义见[互动方案](../../INTERACTION.md)，配置更新与人工运行顺序见[部署指南](../../BUSINESS-DEPLOYMENT.md)。普通消息入口与模型结构化提问是独立开关，客户端不能替代服务端配置或 worker 能力声明。
 
+## 长任务执行配置
+
+当前模板的 child run 上限为 16 轮、64 次工具、900000 毫秒墙钟、600000 毫秒活动时间，连续重复阈值为 3。输入默认 131072 字节，上限受模型、worker、完整 envelope 和 262144 字节传输限制共同约束。已固定的 run 继续使用其创建快照。
+
+`/tasks` 的总体上限由租户 `taskLimits` 与请求 `budget` 收紧。默认 24 小时墙钟、6 小时累计活动时间、256 轮、1024 次工具、16 次规划类调用和 32 次摘要。child run 的轮次和工具预留同步计入 Task 账本。并行度由请求 `maxParallel` 指定，范围 1～2。外部 job/session 等待扣除活动时间，墙钟期限持续推进。
+
+Task 的 `task.summary` 使用独立阶段和总体摘要配额。下表的 `contextPolicy.semanticSummary` 管理单 run 历史归档摘要，两个入口各自校验原始来源 digest。任务阶段要求 v4 worker 声明相应能力。完整行为见[长任务执行](../../EXECUTION.md#持久长任务)，迁移与人工运行顺序见[部署](../../BUSINESS-DEPLOYMENT.md#长任务部署与人工运行)。
+
 ## 互动配置
 
 普通执行中补充只需在私有 harness.properties 开启 `interaction.enabled=true`；默认关闭。消息总数默认 128，待采纳数默认 32，配置分别为 `interaction.max.messages` 和 `interaction.max.pending`，后者不得大于前者。初始输入是版本 0，后续有效输入从版本 1 递增；追加不重置原有轮次、工具、修复、费用或时间预算。

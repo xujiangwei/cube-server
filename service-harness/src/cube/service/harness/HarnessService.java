@@ -525,13 +525,13 @@ public final class HarnessService extends AbstractModule {
                 response = execution.runners.apply(request, transport, valid);
                 return response;
             }
-            if (protocol == 2 || protocol == 3) {
+            if (protocol == 2 || protocol == 3 || protocol == 4) {
                 if (execution == null) {
                     protocol = 1;
                     throw new IllegalArgumentException("PROTOCOL_MISMATCH");
                 }
                 ModelProtocol.parse(
-                        protocol == 3 ? "model-worker-v3-request" : "model-worker-request", raw);
+                        protocol == 4 ? "model-worker-v4-request" : protocol == 3 ? "model-worker-v3-request" : "model-worker-request", raw);
                 if (!equal(
                         config.values.getProperty("worker.credential"),
                         request.getString("credential"))) {

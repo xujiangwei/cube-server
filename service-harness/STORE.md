@@ -79,6 +79,18 @@ execution.tenant.templates=./config/harness-tenant
 
 普通持久化载荷的 UTF-8 JSON 上限为 64 KiB。用户输入和问题事件（run.created、message.accepted、control.resume、conversation.history、run.waiting_input、interaction.requested）及已确认 round 结果上限为 256 KiB，终态结果信封上限为 1 MiB，以容纳契约允许的中文输入、结构化问题和报告封装；工具结果保持原上限。Outbox 按事件上限另留 JSON 字符串转义与信封空间。HTTP 事件页与消息页按约 512 KiB 聚合，游标只推进实际返回的数据。这些边界不修改表结构，模型上下文仍受其独立预算约束。
 
+## 持久 Task 与加性迁移
+
+`harness_task` 保存总体目标、输入修订、计划版本、租约/fence、期限及验收结果。`harness_task_subgoal` 保存依赖、能力、验收条件、恢复次数及当前 run。`harness_task_plan` 保存各计划版本和规范化指纹，`harness_task_evidence` 保存来源 run、intent、resultHash、效果状态、输入修订与引用，`harness_task_usage` 累计全部 child run 的预算与实际用量。
+
+`harness_task_stage` 固定任务阶段模型作业，`harness_task_run` 以 task/subgoal/planVersion/generation 绑定唯一 child run，`harness_task_event` 提供任务级有序事件及游标。`harness_run` 新增 task_id、subgoal_id、plan_version。创建 child run、固定配置和绑定 generation 在同一事务中提交，扫描恢复重放原创建键。
+
+`harness_external_execution` 保存 job/session 的 executionRef、provider、实例 incarnation、请求摘要、事件游标、下次唤醒时间、租约及物理结论。取消与迟到结果继续对账原记录。未知效果保留隔离和预算预留。
+
+StoreBootstrap 对 SQLite/MySQL 执行同一套加性结构升级，保留已有 run、事件和策略。已知旧结构在身份与结构校验通过后补列、补表，旧 run 回填为 `single-run` Task。回填沿用原 run 状态与 `not-inferred` 完成结论。已有 tenant policy 通过 `RuntimeAdmin enable-tasks <expectedPolicyBindingVersion>` 发布带 taskLimits 的新版本并 CAS 切换绑定，原权限、技能及配额继续保留。新租户从当前模板初始化。具体命令见[部署说明](BUSINESS-DEPLOYMENT.md#长任务部署与人工运行)。
+
+Task 事件与状态在同一事务追加。总体预算预留随原 run intent 同事务提交，跨 child run 单调累计。任务文件 pin 覆盖执行期限及终态后 24 小时，文件根身份、来源权限、内容摘要和清理墓碑沿用原规则。
+
 ## 工具调度与执行证据
 
 工具调度保存 runner identity、tool job、durable revocation 和 Broker exchange。unknown 执行不删除、不重执行；已保存结果可重放回执。部署和保留策略见 [TOOLS.md](TOOLS.md)。

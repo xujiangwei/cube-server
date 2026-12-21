@@ -38,9 +38,15 @@ public final class DefaultProfiles {
                 .put("version", "1")
                 .put("skillReleases", new JSONArray())
                 .put("permissions", new JSONArray(ProfileRegistry.PLATFORM_PERMISSIONS))
+                .put("taskLimits", taskLimits())
                 .put("businessLimits", new JSONObject()
                         .put("maxActiveRuns", 128)
-                        .put("maxLifetimeMillis", 300000));
+                        .put("maxLifetimeMillis", 900000));
+    }
+
+    public static JSONObject taskLimits() {
+        return new JSONObject().put("wallMillis", 86400000).put("activeMillis", 21600000)
+                .put("rounds", 256).put("toolCalls", 1024).put("planningCalls", 16).put("summaryCalls", 32).put("inputBytes", 262144);
     }
 
     public static JSONObject execution(String model) {
@@ -63,7 +69,7 @@ public final class DefaultProfiles {
                         .put("outputReserve", 2048)
                         .put("maxSourceChars", 4096)
                         .put("compaction", "extractive-v1")
-                        .put("maxInputBytes", 48000)
+                        .put("maxInputBytes", 131072)
                         .put("taskState", true)
                         .put("adaptiveHistory", true)
                         .put("skillWindow", 6)
@@ -78,9 +84,9 @@ public final class DefaultProfiles {
                                 .put("outputReserve", 512)
                                 .put("maxSummaryBytes", 4096)))
                 .put("executionLimits", new JSONObject()
-                        .put("maxRounds", 8)
-                        .put("maxTools", 32)
+                        .put("maxRounds", 16)
+                        .put("maxTools", 64)
                         .put("maxRepairs", 2)
-                        .put("maxLifetimeMillis", 300000));
+                        .put("maxLifetimeMillis", 900000).put("maxActiveMillis", 600000));
     }
 }

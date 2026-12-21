@@ -282,7 +282,7 @@ public final class RunSelection {
                 throw RuntimeSupport.error("TOOL_NAME_COLLISION");
             }
             JSONObject tool = matches.get(0);
-            if (tool.has("runnerType")) {
+            if (tool.has("runnerType") && tool.optString("executionMode", "sync").equals("sync")) {
                 runnerTypes.add(tool.getString("runnerType"));
             }
         }

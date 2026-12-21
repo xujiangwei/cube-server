@@ -1,0 +1,105 @@
+{
+  "type": "object",
+  "properties": {
+    "purpose": {
+      "type": "string",
+      "enum": [
+        "task.replan"
+      ]
+    },
+    "taskId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_.:-]+$"
+    },
+    "planVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000000
+    },
+    "phaseSequence": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 32
+    },
+    "inputRevision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "sourceDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "taskContext": {
+      "type": "object"
+    },
+    "responseSchema": {
+      "type": "object"
+    },
+    "generation": {
+      "type": "object",
+      "properties": {
+        "temperature": {
+          "type": "integer",
+          "enum": [
+            0
+          ]
+        },
+        "topP": {
+          "type": "integer",
+          "enum": [
+            1
+          ]
+        },
+        "stream": {
+          "type": "boolean"
+        },
+        "maxRepairs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 0
+        },
+        "toolNameStyle": {
+          "type": "string",
+          "enum": [
+            "hashed-v1",
+            "readable-v1"
+          ]
+        },
+        "structuredInput": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "maxRepairs"
+      ],
+      "additionalProperties": false
+    },
+    "maxRepairs": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 0
+    },
+    "outputReserve": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1048576
+    }
+  },
+  "required": [
+    "purpose",
+    "taskId",
+    "planVersion",
+    "phaseSequence",
+    "inputRevision",
+    "sourceDigest",
+    "taskContext",
+    "responseSchema",
+    "generation",
+    "maxRepairs",
+    "outputReserve"
+  ],
+  "additionalProperties": false
+}

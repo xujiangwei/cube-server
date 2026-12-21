@@ -87,7 +87,7 @@ public final class ProviderStore {
     public JSONArray completionEvidence(String tenant, String subject, String run) {
         return store.tx(c -> {
             store.run(c, tenant, subject, run, true);
-            JSONArray found = rows(c, "SELECT f.fact_kind,f.fact_id,f.value_json,j.definition_json,j.arguments_json,t.result_json,t.input_revision FROM harness_provider_fact f "
+            JSONArray found = rows(c, "SELECT f.fact_kind,f.fact_id,f.value_json,j.definition_json,j.arguments_json,t.result_json,t.input_revision,t.run_id,t.intent_id,t.result_hash FROM harness_provider_fact f "
                             + "JOIN harness_tool_job j ON f.run_id=j.run_id AND f.job_id=j.job_id "
                             + "JOIN harness_tool_call t ON t.run_id=j.run_id AND t.intent_id=j.call_id AND t.attempt=j.attempt "
                             + "WHERE f.run_id=? AND j.tenant=? AND j.subject_id=? AND j.actual_finished=1 "
@@ -105,7 +105,8 @@ public final class ProviderStore {
                         .put("operation", new JSONObject(row.getString("definition_json")).getJSONObject("tool").getString("brokerOperation"))
                         .put("value", new JSONObject(row.getString("value_json")))
                         .put("arguments", new JSONObject(row.getString("arguments_json")))
-                        .put("inputRevision", row.getLong("input_revision"));
+                        .put("inputRevision", row.getLong("input_revision"))
+                        .put("runId", row.getString("run_id")).put("intent", row.getString("intent_id")).put("resultHash", row.getString("result_hash"));
                 if (row.getString("fact_kind").equals("analysis")) {
                     fact.put("result", new JSONObject(new JSONObject(row.getString("result_json")).getString("dataJson")));
                 }

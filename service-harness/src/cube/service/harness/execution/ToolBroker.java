@@ -246,6 +246,11 @@ public final class ToolBroker implements AutoCloseable {
         return workflow.check(identity, run, pin, active, resources, metadata, decision);
     }
 
+    public JSONObject taskCompletion(ProfileRegistry.Identity identity, String controlRun, JSONObject pin,
+                                     JSONObject task, JSONArray evidence) throws Exception {
+        return workflow.checkTask(identity, controlRun, pin, task, evidence, resources, metadata);
+    }
+
     /**
      * 后置注入文件服务。
      *
@@ -309,6 +314,7 @@ public final class ToolBroker implements AutoCloseable {
      * 已完成待落库的查询结果：job_id → {response, unknown}。
      */
     private final Map<String, JSONObject> pending = new ConcurrentHashMap<>();
+    private final Map<String, JSONObject> externalReceipts = new ConcurrentHashMap<>();
 
     /**
      * 以受信身份构造 Broker。
@@ -468,6 +474,9 @@ public final class ToolBroker implements AutoCloseable {
         JSONObject tool = definition.getJSONObject("tool");
         JSONObject runtime = definition.getJSONObject("runtime");
         QueryProvider provider = providers.get(tool.getString("brokerOperation"));
+        String mode = tool.optString("executionMode", "sync");
+        if (!mode.equals(provider instanceof ExternalExecutionProvider ? ((ExternalExecutionProvider) provider).executionMode() : "sync"))
+            throw new StoreException("EXTERNAL_MODE_MISMATCH");
         if ((ToolProtocol.SANDBOX.equals(provider.runnerType())) != (provider instanceof WorkerExecutionProvider)) {
             throw new StoreException("PROVIDER_EXECUTION_OWNER_INVALID");
         }
@@ -506,6 +515,7 @@ public final class ToolBroker implements AutoCloseable {
             return provider.runnerType().equals(tool.getString("runnerType"))
                     && provider.permission().equals(tool.getString("permission"))
                     && provider.effect().equals(tool.getString("effect"))
+                    && tool.optString("executionMode", "sync").equals(provider instanceof ExternalExecutionProvider ? ((ExternalExecutionProvider) provider).executionMode() : "sync")
                     && (!(provider instanceof FileProcessingProvider) || files != null);
         } catch (StoreException unavailable) {
             return false;
@@ -522,6 +532,10 @@ public final class ToolBroker implements AutoCloseable {
                 || (provider.runnerWaitMillis() > 30000 && !node.optBoolean("providerAwait", false))) return false;
         JSONArray environments = node.optJSONArray("fileEnvironments");
         return acceptsFileEnvironment(provider, environments == null ? new JSONArray() : environments);
+    }
+
+    public boolean external(JSONObject tool) {
+        return supports(tool) && providers.get(tool.getString("brokerOperation")) instanceof ExternalExecutionProvider;
     }
 
     /**
@@ -552,6 +566,7 @@ public final class ToolBroker implements AutoCloseable {
      * @return 线报对象；长等待不被支持时返回 null。
      */
     public JSONObject wire(JSONObject j, String worker, String runtime, String instance, boolean providerAwait) {
+        if (provider(j) instanceof ExternalExecutionProvider) return null;
         JSONObject d = new JSONObject(j.getString("definition_json"));
         int wait = provider(j).runnerWaitMillis();
         if (wait < 100 || wait > 290000) {
@@ -970,6 +985,7 @@ public final class ToolBroker implements AutoCloseable {
      */
     private synchronized void flush() {
         try {
+            advanceExternalExecutions();
             recoverExternal();
         } catch (RuntimeException ignored) {
         }
@@ -986,6 +1002,78 @@ public final class ToolBroker implements AutoCloseable {
             } catch (RuntimeException ignored) {
                 /* 仅重试 DB 提交，不重复上游操作。 */
             }
+        }
+        for (Map.Entry<String, JSONObject> entry : externalReceipts.entrySet()) {
+            try {
+                JSONObject value = entry.getValue();
+                jobs.external.receive(value.getString("provider"), value.getJSONObject("receipt"), null);
+                externalReceipts.remove(entry.getKey(), value);
+            } catch (StoreException retry) {
+                if (!Arrays.asList("STORE_UNAVAILABLE", "STORE_COMMIT_OUTCOME_UNKNOWN").contains(retry.code))
+                    externalReceipts.remove(entry.getKey(), entry.getValue());
+            }
+        }
+    }
+
+    /** Callback-first durable executions release processing slots immediately after submit. */
+    public void advanceExternalExecutions() {
+        for (Object raw : jobs.external.due()) {
+            JSONObject candidate = (JSONObject) raw;
+            String ref = candidate.getString("execution_ref");
+            if (!recovering.add(ref)) continue;
+            try {
+                recoveryQueries.execute(() -> {
+                    JSONObject execution = null;
+                    boolean unknown = false;
+                    try {
+                        execution = jobs.external.claim(ref, node);
+                        if (execution == null) return;
+                        JSONObject job = jobs.job(execution.getString("job_id"));
+                        ExternalExecutionProvider provider = (ExternalExecutionProvider) provider(job);
+                        ProviderInvocation invocation = invocation(job);
+                        String digest = execution.getString("request_hash");
+                        if (execution.getBoolean("submit")) {
+                            if (!supports(new JSONObject(job.getString("definition_json")).getJSONObject("tool"))
+                                    || !permissions.contains(provider.permission()) || invocation.cancelled()) {
+                                jobs.external.unsent(ref, execution.getLong("lease_fence"));
+                                return;
+                            }
+                            provider.submit(invocation, ref, digest, execution.getLong("deadline_at"), new JSONObject(job.getString("arguments_json")),
+                                    receipt -> receiveExternal(job, provider, receipt, null));
+                        } else {
+                            JSONObject receipt = execution.getBoolean("cancel") ? provider.cancelExecution(invocation, ref, digest) : provider.queryExecution(invocation, ref, digest);
+                            receiveExternal(job, provider, receipt, execution.getLong("lease_fence"));
+                            if (execution.getString("mode").equals("session")) {
+                                JSONObject page = provider.readEvents(invocation, ref, execution.optString("event_cursor", ""));
+                                jobs.external.cursor(ref, execution.getLong("lease_fence"), page.getString("nextCursor"), page.getJSONArray("events"));
+                            }
+                        }
+                    } catch (Exception error) {
+                        unknown = true;
+                    } finally {
+                        try {
+                            if (execution != null) jobs.external.defer(ref, execution.getLong("lease_fence"), unknown);
+                        } catch (StoreException retry) {
+                            // The durable lease expires and the next scan reconciles the same reference.
+                        } finally {
+                            recovering.remove(ref);
+                        }
+                    }
+                });
+            } catch (RuntimeException full) { recovering.remove(ref); }
+        }
+    }
+
+    private void receiveExternal(JSONObject job, ExternalExecutionProvider provider, JSONObject receipt, Long fence) {
+        if (receipt.getString("state").equals("completed")) validateData(job, receipt.getJSONObject("result"), provider);
+        try {
+            jobs.external.receive(provider.operation(), receipt, fence);
+        } catch (StoreException retry) {
+            if (!Arrays.asList("STORE_UNAVAILABLE", "STORE_COMMIT_OUTCOME_UNKNOWN").contains(retry.code)) throw retry;
+            String key = receipt.getString("executionRef");
+            JSONObject value = new JSONObject().put("provider", provider.operation()).put("receipt", new JSONObject(receipt.toString()));
+            externalReceipts.merge(key, value, (previous, next) ->
+                    Arrays.asList("completed", "failed", "cancelled").contains(previous.getJSONObject("receipt").getString("state")) ? previous : next);
         }
     }
 
@@ -1044,10 +1132,14 @@ public final class ToolBroker implements AutoCloseable {
      * @param data 待校验的结果数据
      */
     private void validateData(JSONObject j, JSONObject data) {
+        validateData(j, data, provider(j));
+    }
+
+    private void validateData(JSONObject j, JSONObject data, QueryProvider provider) {
         JSONObject definition = new JSONObject(j.getString("definition_json"));
         JSONObject args = new JSONObject(j.getString("arguments_json"));
         Contract.validate(data, definition.getJSONObject("resultSchema"));
-        provider(j).validateResult(args, data);
+        provider.validateResult(args, data);
     }
 
     /**

@@ -156,6 +156,9 @@ public final class HarnessCelletTest {
                 // 重复键的原始 JSON 被严格校验拒绝，返回 400
                 client.call(HarnessAction.CreateRun, new JSONObject().put("key", "invalid-json").put("contentType", "application/json"),
                         "{\"taskProfileId\":\"a\",\"taskProfileId\":\"b\"}".getBytes("UTF-8"), 400);
+                // Task cancellation accepts an empty JSON object and reaches the task lookup.
+                client.call(HarnessAction.CancelTask, new JSONObject().put("id", "missing-task").put("key", "cancel-task")
+                        .put("contentType", "application/json"), "{}".getBytes("UTF-8"), 404);
                 // 畸形报文（data 为非 JSON 字符串）仍返回 sn 关联的 500 内部错误
                 ActionDialect malformed = new Packet(HarnessAction.Capabilities.name, new JSONObject()).toDialect();
                 long sn = malformed.getParamAsLong("sn");

@@ -209,7 +209,7 @@ public final class FileStore {
         String request = hash(new JSONArray().put(lease.tenant).put(lease.subject)
                 .put("artifact").put(lease.runId).put(id(call)));
         return store.tx(c -> {
-            store.owner(c, store.run(c, lease.tenant, lease.subject, lease.runId, true), lease);
+            fileOwner(c, lease);
             JSONObject row = first(rows(c, "SELECT file_id FROM harness_file_request WHERE request_id=?", request));
             if (row == null) {
                 throw new StoreException("FILE_NOT_FOUND");
@@ -317,7 +317,7 @@ public final class FileStore {
         return store.tx(
                 c -> {
                     if (lease != null) {
-                        store.owner(c, store.run(c, tenant, subject, run, true), lease);
+                        fileOwner(c, lease);
                         if (first(rows(c, "SELECT run_id FROM harness_tool_revocation WHERE run_id=?", run))
                                 != null) {
                             throw new StoreException("FILE_FORBIDDEN");
@@ -337,7 +337,8 @@ public final class FileStore {
                     }
                     if (run != null) {
                         JSONObject r = store.run(c, tenant, subject, run, true);
-                        if (!r.getString("state").equals("running")) {
+                        if (!r.getString("state").equals("running")
+                                && !(lease != null && lease.externalJobId != null && r.getString("state").equals("waiting_external"))) {
                             throw new StoreException("RUN_NOT_RUNNING");
                         }
                     }
@@ -904,10 +905,33 @@ public final class FileStore {
      * @param l 调用方租约
      * @throws StoreException RELEASE_NOT_FOUND（run 不存在）、STALE_OWNER（租约失效）
      */
+    private void fileOwner(Connection c, Lease lease) throws Exception {
+        JSONObject run = store.run(c, lease.tenant, lease.subject, lease.runId, true);
+        if (lease.externalJobId == null) {
+            store.owner(c, run, lease);
+            return;
+        }
+        JSONObject job = first(rows(c, "SELECT j.*,e.status AS external_state,e.deadline_at FROM harness_tool_job j"
+                + " JOIN harness_external_execution e ON e.job_id=j.job_id AND e.run_id=j.run_id"
+                + " WHERE j.job_id=? AND j.run_id=? AND j.tenant=? AND j.subject_id=?",
+                lease.externalJobId, lease.runId, lease.tenant, lease.subject));
+        if (job == null || job.getInt("actual_finished") != 0 || job.getInt("cancel_requested") != 0
+                || job.getLong("origin_fence") != lease.fence || job.getLong("deadline_at") <= store.now(c)
+                || !Arrays.asList("submitting", "running", "unknown").contains(job.getString("external_state"))
+                || !Arrays.asList("running", "waiting_external").contains(run.getString("state"))
+                || first(rows(c, "SELECT run_id FROM harness_tool_revocation WHERE run_id=?", lease.runId)) != null) {
+            throw RuntimeSupport.error("RESOURCE_FORBIDDEN");
+        }
+        JSONObject pin = new CatalogStore(store, false).pinned(c, lease.tenant, lease.subject, lease.runId);
+        RunSelection.requireTool(pin, job.getString("tool_name"));
+        String permission = new JSONObject(job.getString("definition_json")).getJSONObject("tool").getString("permission");
+        if (!RuntimeSupport.strings(pin.getJSONArray("permissions")).contains(permission)) throw RuntimeSupport.error("RESOURCE_FORBIDDEN");
+    }
+
     public void owner(Lease l) {
         store.tx(
                 c -> {
-                    store.owner(c, store.run(c, l.tenant, l.subject, l.runId, true), l);
+                    fileOwner(c, l);
                     return null;
                 });
     }
@@ -921,7 +945,7 @@ public final class FileStore {
      */
     public void requireTool(Lease lease, String name) {
         store.tx(c -> {
-            store.owner(c, store.run(c, lease.tenant, lease.subject, lease.runId, true), lease);
+            fileOwner(c, lease);
             JSONObject config = first(rows(c, "SELECT config_json FROM harness_run_config WHERE run_id=? AND tenant=? AND subject_id=?", lease.runId, lease.tenant, lease.subject));
             if (config != null) {
                 JSONObject pin = new CatalogStore(store, false).pinned(c, lease.tenant, lease.subject, lease.runId);
@@ -944,7 +968,8 @@ public final class FileStore {
      */
     public String requireProvider(Lease lease, String jobId) {
         return store.tx(c -> {
-            store.owner(c, store.run(c, lease.tenant, lease.subject, lease.runId, true), lease);
+            fileOwner(c, lease);
+            if (lease.externalJobId != null && !lease.externalJobId.equals(jobId)) throw RuntimeSupport.error("RESOURCE_FORBIDDEN");
             JSONObject job = first(rows(c, "SELECT * FROM harness_tool_job WHERE job_id=? AND run_id=? AND tenant=? AND subject_id=?", jobId, lease.runId, lease.tenant, lease.subject));
             if (job == null || job.getInt("cancel_requested") != 0 || job.getLong("origin_fence") != lease.fence
                     || first(rows(c, "SELECT run_id FROM harness_tool_revocation WHERE run_id=?", lease.runId)) != null) {

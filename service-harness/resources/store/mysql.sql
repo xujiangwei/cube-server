@@ -23,8 +23,13 @@ CREATE TABLE harness_run (
     applied_input_revision BIGINT NOT NULL DEFAULT 0,
     wait_started_at BIGINT NOT NULL DEFAULT 0,
     wait_accumulated_millis BIGINT NOT NULL DEFAULT 0,
+    external_wait_started_at BIGINT NOT NULL DEFAULT 0,
+    external_wait_accumulated_millis BIGINT NOT NULL DEFAULT 0,
     conversation_id VARCHAR(128),
-    conversation_seq BIGINT
+    conversation_seq BIGINT,
+    task_id VARCHAR(128),
+    subgoal_id VARCHAR(128),
+    plan_version BIGINT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE harness_conversation (
@@ -288,6 +293,8 @@ CREATE TABLE harness_model_job (
     dispatched_at BIGINT,
     finished_at BIGINT,
     cancelled_at BIGINT,
+    purpose VARCHAR(32) NOT NULL DEFAULT 'model.round',
+    required_capability VARCHAR(64) NOT NULL DEFAULT 'model.round',
     UNIQUE(run_id,round_id,attempt),
     FOREIGN KEY(run_id) REFERENCES harness_run(run_id),
     FOREIGN KEY(backend_id) REFERENCES harness_model_backend(backend_id)
@@ -547,4 +554,200 @@ CREATE TABLE harness_message (
     request_json LONGTEXT NOT NULL,
     UNIQUE(run_id,message_seq),
     FOREIGN KEY(run_id) REFERENCES harness_run(run_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE harness_task (
+    task_id VARCHAR(128) NOT NULL PRIMARY KEY,
+    tenant VARCHAR(128) NOT NULL,
+    subject_id VARCHAR(128) NOT NULL,
+    request_key VARCHAR(128) NOT NULL,
+    request_hash VARCHAR(64) NOT NULL,
+    state VARCHAR(32) NOT NULL,
+    version BIGINT NOT NULL,
+    event_seq BIGINT NOT NULL,
+    goal_json MEDIUMTEXT NOT NULL,
+    plan_version BIGINT NOT NULL,
+    plan_json MEDIUMTEXT NOT NULL,
+    memory_json MEDIUMTEXT NOT NULL,
+    input_revision BIGINT NOT NULL DEFAULT 0,
+    deadline_at BIGINT NOT NULL,
+    max_parallel INTEGER NOT NULL DEFAULT 2,
+    recovery_attempts INTEGER NOT NULL DEFAULT 0,
+    completion_json MEDIUMTEXT NOT NULL,
+    last_error_json MEDIUMTEXT,
+    created_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    lease_owner VARCHAR(128),
+    lease_fence BIGINT NOT NULL DEFAULT 0,
+    lease_until BIGINT NOT NULL DEFAULT 0,
+    active_deadline_at BIGINT NOT NULL DEFAULT 0,
+    parent_task_id VARCHAR(128),
+    successor_generation INTEGER NOT NULL DEFAULT 0,
+    normalized_fingerprint VARCHAR(64),
+    progress_fingerprint VARCHAR(64),
+    progress_count INTEGER NOT NULL DEFAULT 0,
+    budget_rounds BIGINT NOT NULL DEFAULT 256,
+    budget_tool_calls BIGINT NOT NULL DEFAULT 1024,
+    budget_planning_calls BIGINT NOT NULL DEFAULT 16,
+    budget_summary_calls BIGINT NOT NULL DEFAULT 32,
+    budget_active_millis BIGINT NOT NULL DEFAULT 21600000,
+    budget_input_bytes BIGINT NOT NULL DEFAULT 262144,
+    control_run_id VARCHAR(128),
+    request_json MEDIUMTEXT,
+    mode VARCHAR(32) NOT NULL DEFAULT 'managed',
+    stage_sequence INTEGER NOT NULL DEFAULT 0,
+    pending_replan INTEGER NOT NULL DEFAULT 0,
+    summary_json MEDIUMTEXT,
+    UNIQUE KEY harness_task_request (tenant,subject_id,request_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE INDEX harness_task_state ON harness_task(tenant,state,updated_at);
+
+CREATE TABLE harness_task_subgoal (
+    task_id VARCHAR(128) NOT NULL,
+    subgoal_id VARCHAR(128) NOT NULL,
+    title VARCHAR(256) NOT NULL,
+    objective_json MEDIUMTEXT NOT NULL,
+    dependencies_json MEDIUMTEXT NOT NULL,
+    acceptance_json MEDIUMTEXT NOT NULL,
+    capabilities_json MEDIUMTEXT NOT NULL,
+    state VARCHAR(32) NOT NULL,
+    generation INTEGER NOT NULL DEFAULT 0,
+    recovery_attempts INTEGER NOT NULL DEFAULT 0,
+    current_run_id VARCHAR(128),
+    plan_version BIGINT NOT NULL,
+    evidence_json MEDIUMTEXT NOT NULL,
+    required INTEGER NOT NULL DEFAULT 1,
+    strategy_fingerprint VARCHAR(64),
+    created_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    PRIMARY KEY(task_id,subgoal_id),
+    FOREIGN KEY(task_id) REFERENCES harness_task(task_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE INDEX harness_task_subgoal_ready ON harness_task_subgoal(task_id,state,updated_at);
+
+CREATE TABLE harness_task_run (
+    task_id VARCHAR(128) NOT NULL,
+    subgoal_id VARCHAR(128) NOT NULL,
+    run_id VARCHAR(128) NOT NULL PRIMARY KEY,
+    generation INTEGER NOT NULL,
+    plan_version BIGINT NOT NULL,
+    request_key VARCHAR(128) NOT NULL,
+    created_at BIGINT NOT NULL,
+    FOREIGN KEY(task_id,subgoal_id) REFERENCES harness_task_subgoal(task_id,subgoal_id),
+    FOREIGN KEY(run_id) REFERENCES harness_run(run_id),
+    UNIQUE(task_id,subgoal_id,plan_version,generation)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE INDEX harness_task_run_task ON harness_task_run(task_id,subgoal_id,created_at);
+
+CREATE TABLE harness_task_event (
+    task_id VARCHAR(128) NOT NULL,
+    event_seq BIGINT NOT NULL,
+    tenant VARCHAR(128) NOT NULL,
+    task_version BIGINT NOT NULL,
+    event_type VARCHAR(128) NOT NULL,
+    occurred_at BIGINT NOT NULL,
+    schema_version INTEGER NOT NULL,
+    data_json MEDIUMTEXT NOT NULL,
+    PRIMARY KEY(task_id,event_seq),
+    FOREIGN KEY(task_id) REFERENCES harness_task(task_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE harness_task_usage (
+    task_id VARCHAR(128) NOT NULL PRIMARY KEY,
+    rounds BIGINT NOT NULL DEFAULT 0,
+    tool_calls BIGINT NOT NULL DEFAULT 0,
+    planning_calls BIGINT NOT NULL DEFAULT 0,
+    summary_calls BIGINT NOT NULL DEFAULT 0,
+    input_bytes BIGINT NOT NULL DEFAULT 0,
+    prompt_tokens BIGINT NOT NULL DEFAULT 0,
+    completion_tokens BIGINT NOT NULL DEFAULT 0,
+    active_millis BIGINT NOT NULL DEFAULT 0,
+    external_wait_millis BIGINT NOT NULL DEFAULT 0,
+    FOREIGN KEY(task_id) REFERENCES harness_task(task_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE harness_task_plan (
+    task_id VARCHAR(128) NOT NULL,
+    plan_version BIGINT NOT NULL,
+    source VARCHAR(32) NOT NULL,
+    input_revision BIGINT NOT NULL,
+    plan_json MEDIUMTEXT NOT NULL,
+    evidence_summary_json MEDIUMTEXT NOT NULL,
+    fingerprint VARCHAR(64) NOT NULL,
+    created_at BIGINT NOT NULL,
+    PRIMARY KEY(task_id,plan_version),
+    FOREIGN KEY(task_id) REFERENCES harness_task(task_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE harness_task_evidence (
+    task_id VARCHAR(128) NOT NULL,
+    evidence_id VARCHAR(128) NOT NULL,
+    subgoal_id VARCHAR(128),
+    run_id VARCHAR(128),
+    intent_id VARCHAR(128),
+    result_hash VARCHAR(64) NOT NULL,
+    effect_state VARCHAR(32) NOT NULL,
+    input_revision BIGINT NOT NULL,
+    citation_json MEDIUMTEXT NOT NULL,
+    created_at BIGINT NOT NULL,
+    PRIMARY KEY(task_id,evidence_id),
+    FOREIGN KEY(task_id) REFERENCES harness_task(task_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE harness_task_message (
+    task_id VARCHAR(128) NOT NULL,
+    request_key VARCHAR(128) NOT NULL,
+    request_hash VARCHAR(64) NOT NULL,
+    response_json MEDIUMTEXT NOT NULL,
+    created_at BIGINT NOT NULL,
+    PRIMARY KEY(task_id,request_key),
+    FOREIGN KEY(task_id) REFERENCES harness_task(task_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE harness_external_execution (
+    execution_ref VARCHAR(128) NOT NULL PRIMARY KEY,
+    job_id VARCHAR(128) NOT NULL,
+    task_id VARCHAR(128),
+    run_id VARCHAR(128) NOT NULL,
+    intent_id VARCHAR(128) NOT NULL,
+    request_hash VARCHAR(64) NOT NULL,
+    mode VARCHAR(16) NOT NULL,
+    status VARCHAR(32) NOT NULL,
+    provider VARCHAR(128) NOT NULL,
+    instance_id VARCHAR(128),
+    event_cursor VARCHAR(256),
+    next_poll_at BIGINT NOT NULL,
+    poll_attempt INTEGER NOT NULL DEFAULT 0,
+    lease_owner VARCHAR(128),
+    lease_fence BIGINT NOT NULL DEFAULT 0,
+    lease_until BIGINT NOT NULL DEFAULT 0,
+    deadline_at BIGINT NOT NULL,
+    result_json MEDIUMTEXT,
+    result_hash VARCHAR(64),
+    created_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    UNIQUE(job_id),
+    FOREIGN KEY(job_id) REFERENCES harness_tool_job(job_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE INDEX harness_external_execution_poll ON harness_external_execution(status,next_poll_at);
+
+CREATE TABLE harness_task_stage (
+    task_id VARCHAR(128) NOT NULL,
+    stage_id VARCHAR(128) NOT NULL,
+    purpose VARCHAR(32) NOT NULL,
+    plan_version BIGINT NOT NULL,
+    input_revision BIGINT NOT NULL,
+    source_digest VARCHAR(64) NOT NULL,
+    job_id VARCHAR(64) NOT NULL,
+    status VARCHAR(32) NOT NULL,
+    outcome_json MEDIUMTEXT,
+    created_at BIGINT NOT NULL,
+    completed_at BIGINT,
+    PRIMARY KEY(task_id,stage_id),
+    FOREIGN KEY(task_id) REFERENCES harness_task(task_id),
+    FOREIGN KEY(job_id) REFERENCES harness_model_job(job_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

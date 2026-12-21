@@ -87,6 +87,11 @@ public interface CompletionGuard extends AutoCloseable {
      */
     JSONObject check(Resources resources, JSONArray evidence) throws Exception;
 
+    /** Checks the complete goal against host-authenticated, source-bound evidence across child runs. */
+    default JSONObject checkTask(Resources resources, JSONArray evidence, JSONObject task) throws Exception {
+        return check(resources, evidence);
+    }
+
     /**
      * 推进可选的固定工作流，返回宿主提案或终态，绝不返回模型决策。
      *

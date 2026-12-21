@@ -38,6 +38,7 @@ public final class ToolJobStore {
      * MySQL 下的行锁后缀；非 MySQL 为空串，用于串行化跨 JVM 的受理与认领。
      */
     private final String lock;
+    public final ExternalExecutionStore external;
 
     /**
      * 作业线格式工厂：把持久作业行转换为发给 Runner 的 wire 报文。
@@ -64,6 +65,7 @@ public final class ToolJobStore {
     public ToolJobStore(JdbcRunStore store, boolean mysql) {
         this.store = store;
         lock = mysql ? " FOR UPDATE" : "";
+        external = new ExternalExecutionStore(store, mysql);
     }
 
     // 保持既有任务账本上的整数编码稳定。它不是公开的 Runner 版本。
@@ -198,7 +200,14 @@ public final class ToolJobStore {
                             hash(arguments),
                             storageCode(definition.getJSONObject("tool").getString("runnerType")),
                             store.now(c));
-                    return first(rows(c, "SELECT * FROM harness_tool_job WHERE job_id=?", job));
+                    JSONObject created = first(rows(c, "SELECT * FROM harness_tool_job WHERE job_id=?", job));
+                    String mode = tool.optString("executionMode", "sync");
+                    if (!mode.equals("sync")) {
+                        if (!store.admitCall(c, run, created.getString("call_id"), created.getInt("attempt"))) throw new StoreException("TOOL_SUPERSEDED");
+                        external.reserve(c, run, created, tool.getString("brokerOperation"), mode);
+                        created = first(rows(c, "SELECT * FROM harness_tool_job WHERE job_id=?", job));
+                    }
+                    return created;
                 });
     }
 
@@ -675,6 +684,8 @@ public final class ToolJobStore {
 
     private long remainingMillis(Connection c, JSONObject job) throws Exception {
         JSONObject run = store.run(c, job.getString("tenant"), job.getString("subject_id"), job.getString("run_id"), true);
+        JSONObject external = first(rows(c, "SELECT deadline_at FROM harness_external_execution WHERE job_id=?", job.getString("job_id")));
+        if (external != null) return Math.max(0, external.getLong("deadline_at") - store.now(c));
         JSONObject pin = new CatalogStore(store, !lock.isEmpty()).pinned(c, job.getString("tenant"), job.getString("subject_id"), job.getString("run_id"));
         JSONObject task = ExecutionProfiles.execution(pin);
         long lifetime = task.optJSONObject("executionLimits") == null ? 300000 : task.getJSONObject("executionLimits").getLong("maxLifetimeMillis");

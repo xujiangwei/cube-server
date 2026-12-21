@@ -81,16 +81,36 @@ public enum HarnessAction {
     CreateRun("POST", "runs", "create-run"),
 
     /**
+     * 创建一个跨 run 的长任务。
+     */
+    CreateTask("POST", "tasks", "task-create"),
+
+    /**
      * 查询运行任务详情。
      */
     ReadRun("GET", "runs/ID", null),
+
+    /**
+     * 查询长任务聚合状态。
+     */
+    ReadTask("GET", "tasks/ID", null),
 
     /**
      * 订阅运行任务的事件流（SSE）。
      */
     Events("GET", "runs/ID/events", null),
 
+    /**
+     * 订阅长任务事件流。
+     */
+    TaskEvents("GET", "tasks/ID/events", null),
+
     AppendMessage("POST", "runs/ID/messages", "run-message"),
+
+    /**
+     * 追加长任务的全局输入。
+     */
+    TaskMessage("POST", "tasks/ID/messages", "task-message"),
 
     RunMessages("GET", "runs/ID/messages", null),
 
@@ -98,6 +118,11 @@ public enum HarnessAction {
      * 取消运行任务。
      */
     CancelRun("POST", "runs/ID/cancel", "cancel-run"),
+
+    /**
+     * 取消长任务及其子 run。
+     */
+    CancelTask("POST", "tasks/ID/cancel", "task-cancel"),
 
     /**
      * 恢复运行任务。

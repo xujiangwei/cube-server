@@ -82,12 +82,21 @@ public final class ResourceTools {
     }
 
     public byte[] providerResourceBytes(ProfileRegistry.Identity identity, String run, String skill, String path) throws Exception {
+        return resourceBytes(identity, run, skill, path, true);
+    }
+
+    /** Host task guards read pinned resources before a control run has activated skills. */
+    public byte[] taskResourceBytes(ProfileRegistry.Identity identity, String run, String skill, String path) throws Exception {
+        return resourceBytes(identity, run, skill, path, false);
+    }
+
+    private byte[] resourceBytes(ProfileRegistry.Identity identity, String run, String skill, String path, boolean activated) throws Exception {
         JSONObject pinned = pin(identity, run);
         JSONArray releases = pinned.getJSONArray("releases");
         for (int i = 0; i < releases.length(); i++) {
             JSONObject release = releases.getJSONObject(i);
             if (!release.getJSONObject("manifest").getString("name").equals(skill)) continue;
-            JSONObject m = manifest(identity, run, release.getString("digest"), "resource.read", true);
+            JSONObject m = manifest(identity, run, release.getString("digest"), "resource.read", activated);
             JSONObject f = PackageRepository.file(m, path);
             if (!f.getString("role").equals("resource")) throw RuntimeSupport.error("RESOURCE_FORBIDDEN");
             return repository.readVerified(m, path);
@@ -410,15 +419,24 @@ public final class ResourceTools {
                                 .put("properties", properties).put("required", required).put("additionalProperties", false)));
             }
         }
-        if (permissions.contains("resource.read"))
-            out.put(new JSONObject().put("name", "context.read_result").put("permission", "resource.read")
+        if (permissions.contains("resource.read")) {
+            JSONObject readback = new JSONObject().put("name", "context.read_result").put("permission", "resource.read")
                     .put("description", "Read original confirmed evidence without re-executing a tool. Copy intent from task state or history index. Optional selector is an RFC6901 JSON Pointer into decoded dataJson (for example /records/0 or /nextCursor); use offset=0 and limit up to 8192 to retrieve a COMPLETE selected value, otherwise selection fails. Without selector, start offset=0, prefer limit=1024, follow nextOffset and concatenate pages as original tool-result JSON. Active pages remain complete in context and consume its budget.")
                     .put("parameters", new JSONObject().put("type", "object").put("additionalProperties", false)
                             .put("properties", new JSONObject().put("intent", new JSONObject().put("type", "string").put("minLength", 1).put("maxLength", 256))
                                     .put("offset", new JSONObject().put("type", "integer").put("minimum", 0).put("maximum", Integer.MAX_VALUE))
                                     .put("selector", new JSONObject().put("type", "string").put("maxLength", 1024))
                                     .put("limit", new JSONObject().put("type", "integer").put("minimum", 1).put("maximum", 8192)))
-                            .put("required", new JSONArray().put("intent").put("offset").put("limit"))));
+                            .put("required", new JSONArray().put("intent").put("offset").put("limit")));
+            if (pin.has("taskContext")) {
+                readback.put("description", readback.getString("description")
+                        + " For a Task reference from a previous run, supply its exact runId, intent and resultHash from task continuity.");
+                readback.getJSONObject("parameters").getJSONObject("properties")
+                        .put("runId", new JSONObject().put("type", "string").put("minLength", 1).put("maxLength", 128))
+                        .put("resultHash", new JSONObject().put("type", "string").put("pattern", "^[a-f0-9]{64}$"));
+            }
+            out.put(readback);
+        }
         if (files != null) {
             JSONArray extra = cube.service.harness.files.FileService.tools(permissions);
             for (int i = 0; i < extra.length(); i++) {
@@ -508,19 +526,39 @@ public final class ResourceTools {
         cube.service.harness.protocol.Contract.validate(arguments, definition.getJSONObject("parameters"));
         if (name.equals("context.read_result")) {
             permission(pin(identity, run), identity, "resource.read", null);
-            JSONObject row = catalog.contextResult(identity.tenant, identity.subject, run, arguments.getString("intent"));
+            if (arguments.has("runId") != arguments.has("resultHash")) throw RuntimeSupport.error("TASK_EVIDENCE_REFERENCE_INVALID");
+            JSONObject row = arguments.has("runId")
+                    ? catalog.taskContextResult(identity.tenant, identity.subject, run, arguments.getString("runId"),
+                            arguments.getString("intent"), arguments.getString("resultHash"))
+                    : catalog.contextResult(identity.tenant, identity.subject, run, arguments.getString("intent"));
+            if (arguments.has("runId")) {
+                JSONObject payload = new JSONObject(row.getString("payload_json"));
+                boolean authorized = false;
+                for (Object raw : available) {
+                    JSONObject tool = (JSONObject) raw;
+                    if (tool.getString("name").equals(payload.getString("tool"))) authorized = true;
+                }
+                if (!authorized) throw RuntimeSupport.error("RESOURCE_FORBIDDEN");
+                JSONObject original = new JSONObject(payload.getString("argumentsJson"));
+                if (original.has("release")) {
+                    JSONObject source = manifest(identity, run, original.getString("release"), "resource.read", false);
+                    if (original.has("path")) PackageRepository.file(source, original.getString("path"));
+                }
+            }
             if (!row.getString("status").equals("confirmed")) throw RuntimeSupport.error("CONTEXT_RESULT_PENDING");
             JSONObject result = new JSONObject(row.getString("result_json"));
             if (!cube.service.harness.store.JdbcRunStore.hash(result).equals(row.getString("result_hash")))
                 throw RuntimeSupport.error("CONTEXT_LEDGER_MISMATCH");
             if (arguments.has("selector"))
                 return ContextReadback.select(result, arguments.getString("selector"), arguments.getInt("offset"),
-                        arguments.getInt("limit"), arguments.getString("intent"), row.getString("result_hash"));
+                        arguments.getInt("limit"), arguments.getString("intent"), row.getString("result_hash"))
+                        .put("runId", arguments.opt("runId"));
             String raw = cube.service.harness.store.JdbcRunStore.canonical(result);
             int total = raw.codePointCount(0, raw.length()), offset = arguments.getInt("offset");
             if (offset > total) throw RuntimeSupport.error("CONTEXT_RESULT_OFFSET_INVALID");
             int end = (int) Math.min(total, (long) offset + arguments.getInt("limit"));
             return new JSONObject().put("intent", arguments.getString("intent")).put("resultHash", row.getString("result_hash"))
+                    .put("runId", arguments.opt("runId"))
                     .put("encoding", "tool-result-json-v1").put("totalCodePoints", total)
                     .put("text", raw.substring(raw.offsetByCodePoints(0, offset), raw.offsetByCodePoints(0, end)))
                     .put("nextOffset", end < total ? end : JSONObject.NULL);

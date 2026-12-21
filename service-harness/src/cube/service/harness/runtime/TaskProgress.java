@@ -207,6 +207,7 @@ final class TaskProgress {
                 continue;
             }
             String intent = args.getString("intent");
+            if (args.has("runId")) intent = args.getString("runId") + "/" + intent;
             String hash = data.getString("resultHash");
             JSONObject session = sessions.get(intent);
             if (session == null) {

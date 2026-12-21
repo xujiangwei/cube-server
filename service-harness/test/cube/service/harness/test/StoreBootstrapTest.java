@@ -217,7 +217,8 @@ public final class StoreBootstrapTest {
                     String sql = statement.trim();
                     if (!sql.isEmpty() && !sql.startsWith("CREATE TABLE harness_conversation ")
                             && !sql.startsWith("CREATE INDEX harness_conversation_history ")) {
-                        ddl.execute(sql.replace("\r\n", "\n").replace(",\n    conversation_id VARCHAR(128),\n    conversation_seq BIGINT", ""));
+                        ddl.execute(sql.replace("\r\n", "\n").replace(",\n    conversation_id VARCHAR(128),\n    conversation_seq BIGINT", "")
+                                .replace(",\n    task_id VARCHAR(128),\n    subgoal_id VARCHAR(128),\n    plan_version BIGINT", ""));
                     }
                 }
                 try (PreparedStatement insert = c.prepareStatement("INSERT INTO harness_store_identity VALUES(1,?,?)")) {

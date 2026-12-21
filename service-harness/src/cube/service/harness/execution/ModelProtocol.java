@@ -79,7 +79,7 @@ public final class ModelProtocol {
         try {
             JSONObject v = StrictJson.object(raw);
             Contract.validate(v, StrictJson.object(Contract.resource(
-                    (schema.startsWith("model-worker-v3-") || schema.startsWith("model-v3-") ? "inference" : "execution")
+                    (schema.startsWith("model-worker-v3-") || schema.startsWith("model-v3-") || schema.startsWith("model-worker-v4-") || schema.startsWith("model-v4-") ? "inference" : "execution")
                             + "/schemas/" + schema + ".json")));
             return v;
         } catch (java.io.IOException e) {
@@ -103,8 +103,12 @@ public final class ModelProtocol {
      *                                  EXECUTION_SCHEMA_MISSING
      */
     public static JSONObject outcome(String raw, boolean finished) {
+        return outcome(raw, finished, "model.round");
+    }
+
+    public static JSONObject outcome(String raw, boolean finished, String purpose) {
         JSONObject o = StrictJson.object(raw.getBytes(StandardCharsets.UTF_8));
-        parse("model-outcome", raw.getBytes(StandardCharsets.UTF_8));
+        parse(purpose.equals("model.round") ? "model-outcome" : "model-v4-outcome", raw.getBytes(StandardCharsets.UTF_8));
         Set<String> allowed = new HashSet<>(Arrays.asList("status", "decision", "errorCode", "usage", "audit", "cancellationObserved", "contextSummary"));
         if (!allowed.containsAll(o.keySet()) || !o.has("status") || !o.has("audit") || !o.has("cancellationObserved")) {
             throw new IllegalArgumentException("MODEL_OUTCOME_INVALID");
@@ -117,7 +121,8 @@ public final class ModelProtocol {
             if (o.has("errorCode")) {
                 throw new IllegalArgumentException("MODEL_OUTCOME_INVALID");
             }
-            Contract.parse("model-decision", RuntimeSupport.bytes(o.getJSONObject("decision")));
+            if (purpose.equals("model.round")) Contract.parse("model-decision", RuntimeSupport.bytes(o.getJSONObject("decision")));
+            else TaskProtocol.validate(purpose, o.getJSONObject("decision"));
         } else if (o.has("decision") || !o.optString("errorCode").matches("[A-Z0-9_]{1,128}") || status.equals("unknown") && o.has("usage")) {
             throw new IllegalArgumentException("MODEL_OUTCOME_INVALID");
         }

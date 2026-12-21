@@ -12,7 +12,7 @@ public final class UnitExecutionReceipt {
             String dataJson, JSONArray artifactRefs, JSONArray warnings) {
         this.operationId = UnitJson.id(operationId);
         this.executionRef = UnitJson.id(executionRef);
-        if (!java.util.Arrays.asList("succeeded", "running", "stopping", "failed", "unknown").contains(state))
+        if (!java.util.Arrays.asList("succeeded", "running", "stopping", "cancelled", "failed", "unknown").contains(state))
             throw new IllegalArgumentException("UNIT_EXECUTION_STATE_INVALID");
         this.state = state;
         if (answer == null || answer.length() > 4096 || dataJson == null || dataJson.length() > 8192
@@ -26,5 +26,5 @@ public final class UnitExecutionReceipt {
     }
 
     public JSONObject toJSON() { return UnitJson.copy(result); }
-    public boolean terminal() { return "succeeded".equals(state) || "failed".equals(state); }
+    public boolean terminal() { return "succeeded".equals(state) || "failed".equals(state) || "cancelled".equals(state); }
 }

@@ -174,19 +174,39 @@ public final class ProfileRegistry {
      * @return 已固定的 run 配置。
      */
     public JSONObject createRun(Identity identity, String key, JSONObject request, Consumer<JSONObject> admission) {
+        return create(identity, key, request, admission, false);
+    }
+
+    public JSONObject createTaskControl(Identity identity, String key, JSONObject request, Consumer<JSONObject> admission) {
+        return create(identity, key, request, admission, true);
+    }
+
+    private JSONObject create(Identity identity, String key, JSONObject request, Consumer<JSONObject> admission, boolean task) {
         if (deployment == null) {
             throw RuntimeSupport.error("EXECUTION_CONFIGURATION_REQUIRED");
         }
-        Contract.parse("create-run", RuntimeSupport.bytes(request));
+        Contract.parse(task ? "task-create" : "create-run", RuntimeSupport.bytes(request));
         // 幂等命名空间在服务端配置变更之间保持稳定。
-        return catalog.createRun(identity.tenant, identity.subject, key, "server-default", request, c -> {
+        CatalogStore.Resolver resolver = c -> {
             validateAttachments(request);
             bindAttachments(c, identity, request);
             JSONObject policy = catalog.tenantPolicy(c, identity.tenant);
             RuntimeSupport.validate("tenant-policy", policy);
             JSONObject business = policy.getJSONObject("businessLimits");
             catalog.checkAdmission(c, identity.tenant, business.getInt("maxActiveRuns"));
-            JSONObject pin = deployment.select(request);
+            JSONObject pin = request.has("taskId") ? catalog.taskChild(c, identity.tenant, identity.subject, request) : deployment.select(request);
+            if (task) {
+                if (!policy.has("taskLimits")) throw new StoreException("TASK_POLICY_MIGRATION_REQUIRED");
+                pin.put("taskLimits", policy.getJSONObject("taskLimits"));
+            }
+            if (request.has("taskId")) {
+                Set<String> allowed = RuntimeSupport.strings(pin.getJSONArray("permissions"));
+                allowed.retainAll(RuntimeSupport.strings(policy.getJSONArray("permissions")));
+                allowed.retainAll(identity.permissions);
+                pin.put("permissions", new JSONArray(allowed));
+                admission.accept(pin);
+                return pin;
+            }
             JSONObject execution = pin.getJSONObject("execution");
             if (request.has("parentRunId")) {
                 pin.put("conversationHistory", catalog.conversation(c,
@@ -194,11 +214,13 @@ public final class ProfileRegistry {
             }
             JSONObject limits = execution.getJSONObject("executionLimits");
             limits.put("maxLifetimeMillis", Math.min(limits.getLong("maxLifetimeMillis"), business.getLong("maxLifetimeMillis")));
-            RunSelection resolver = new RunSelection(catalog, files != null);
-            resolver.resolve(identity, policy, resolver.releases(c, identity, policy), request, pin);
+            RunSelection selection = new RunSelection(catalog, files != null);
+            selection.resolve(identity, policy, selection.releases(c, identity, policy), request, pin);
             admission.accept(pin);
             return pin;
-        });
+        };
+        return task ? catalog.createTaskControl(identity.tenant, identity.subject, key, request, resolver)
+                : catalog.createRun(identity.tenant, identity.subject, key, "server-default", request, resolver);
     }
 
     /**

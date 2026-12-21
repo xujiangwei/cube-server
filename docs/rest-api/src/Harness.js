@@ -11,6 +11,8 @@
  * 除文件下载和 SSE 外，成功响应直接为 JSON 对象，失败时读取 errorCode、requestId 和 retryable。</p>
  * <p>任务、输入文件和产物仅对所属用户开放；审批和诊断导出另需相应权限。
  * 文件、反馈、诊断等能力须由服务提供方开通。示例中的令牌、资源 ID、模型和技能名称应替换为实际值。</p>
+ * <p>长任务使用 /tasks，由平台持久化计划、调度多个 child run 并验收整体目标。单次执行使用 /runs。
+ * Task 默认最多并行两个子目标，墙钟期限为 24 小时，活动预算为 6 小时。租户须显式启用长任务策略，模型 worker 须提供 v4 任务阶段能力。</p>
  */
 
 /**
@@ -39,7 +41,7 @@
  * @apiSuccess (202) {String} runId 任务 ID。
  * @apiSuccess (202) {Number} version 任务版本；后续控制操作用作 expectedVersion。
  * @apiSuccess (202) {Number} eventSeq 最新事件序号。
- * @apiSuccess (202) {String} state queued、running、waiting_input、waiting_approval、cancelling、reconciling、succeeded、failed、cancelled 或 timed_out。
+ * @apiSuccess (202) {String} state queued、running、waiting_external、waiting_input、waiting_approval、cancelling、reconciling、succeeded、failed、cancelled 或 timed_out。
  * @apiSuccess (202) {String} executionSettlement 执行确认状态：pending 为等待确认，confirmed 为已确认，unknown 为尚无法确认；可通过查询任务获取后续变化。
  * @apiSuccess (202) {Number} inputRevision 当前有效用户输入版本，初始为 0。
  * @apiSuccess (202) {Number} appliedInputRevision 任务已采纳的输入版本，用于确认补充要求是否已生效。
@@ -56,6 +58,9 @@
  * @apiSuccess (202) {String} selection.skills.version 技能版本。
  * @apiSuccess (202) {String} selection.skills.digest 技能内容摘要。
  * @apiSuccess (202) {String[]} selection.tools 本次任务可用的工具名。
+ * @apiSuccess (202) {String} [taskId] 所属持久化 Task ID。
+ * @apiSuccess (202) {String} [subgoalId] 受平台调度的子目标 ID。
+ * @apiSuccess (202) {Number} [planVersion] 创建 child run 时的计划版本。
  */
 
 /**
@@ -316,6 +321,8 @@
  * @apiUse HarnessAuth
  * @apiUse HarnessIdempotency
  * @apiUse HarnessJson
+ * @apiBody {String} [taskId] 平台调度的 Task ID，与 subgoalId 一起使用。须匹配调度器已经保留的子目标、创建键和输入。
+ * @apiBody {String} [subgoalId] 平台调度的子目标 ID。独立调用使用 /tasks 创建长任务后由平台生成 child run。
  * @apiBody {String} [parentRunId] 同租户、同用户的已终态且执行已确认的父任务；继承受控用户输入和答复，重新检查附件，不继承执行权限。历史有界，超限返回 CONVERSATION_LIMIT。
  * @apiBody {Boolean} [newConversation] 设置为 true 时建立持久会话，返回 conversationId 和从 1 开始的 conversationSequence。
  * @apiBody {String} [conversationId] 在同租户、同用户的会话中创建下一任务。最新任务须进入终态，结算可仍为 unknown。与 newConversation 和 parentRunId 互斥。
@@ -347,7 +354,7 @@
  * @apiGroup Harness
  * @apiVersion 1.0.0
  * @apiDescription 查询任务当前状态、已产生的结果、待补充信息和用量。创建任务后使用返回的 <code>runId</code> 调用本接口。
- *                 <p><code>queued</code> 表示排队，<code>running</code> 表示执行中；<code>waiting_input</code> 时展示 <code>interaction.details.question</code> 并补充输入；<code>waiting_approval</code> 时由有权限的审批人处理。<code>cancelling</code>、<code>reconciling</code> 时继续查询。</p>
+ *                 <p><code>queued</code> 表示排队，<code>running</code> 表示执行中。<code>waiting_external</code> 表示外部 job/session 正在执行，可继续查询，等待期间释放处理槽位。<code>waiting_input</code> 时展示 <code>interaction.details.question</code> 并补充输入。<code>waiting_approval</code> 时由有权限的审批人处理。<code>cancelling</code>、<code>reconciling</code> 时继续查询。</p>
  *                 <p><code>succeeded</code>、<code>failed</code>、<code>cancelled</code> 和 <code>timed_out</code> 表示任务已结束。成功回答读取 <code>result.result.text</code>，生成文件读取 <code>result.result.artifacts</code>；失败时读取 <code>result.result.errorCode</code>。</p>
  *                 <p><code>usageSettlement=provisional</code> 表示用量仍可能更新，<code>settled</code> 表示已结算。取消或超时后，<code>executionSettlement</code> 可能尚未确认，可继续查询直至更新。普通用户查询本人任务，获授权的审批人可读取同域待审批任务。</p>
  *
@@ -360,7 +367,10 @@
  * @apiSuccess {String} snapshot.runId 任务 ID。
  * @apiSuccess {Number} snapshot.version 当前任务版本；用于 expectedVersion。
  * @apiSuccess {Number} snapshot.eventSeq 最新事件序号。
- * @apiSuccess {String} snapshot.state queued、running、waiting_input、waiting_approval、cancelling、reconciling、succeeded、failed、cancelled 或 timed_out。
+ * @apiSuccess {String} snapshot.state queued、running、waiting_external、waiting_input、waiting_approval、cancelling、reconciling、succeeded、failed、cancelled 或 timed_out。
+ * @apiSuccess {String} [snapshot.taskId] 所属 Task ID，旧单 run 的投影 Task 为 single-run 模式。
+ * @apiSuccess {String} [snapshot.subgoalId] 所属子目标 ID。
+ * @apiSuccess {Number} [snapshot.planVersion] child run 固定的计划版本。
  * @apiSuccess {String} snapshot.executionSettlement pending、confirmed 或 unknown。
  * @apiSuccess {String} snapshot.executionProfileVersion 本次任务采用的执行配置版本，仅供诊断关联。
  * @apiSuccess {Object} snapshot.selection 实际模型/执行器 id 与 version、技能 name/version/digest 及工具名单。
@@ -1253,6 +1263,173 @@
  * @apiError (接口错误) TRACE_EXPIRED HTTP 400，超过 trace 保留期。
  * @apiError (接口错误) TRACE_EXPORT_TOO_LARGE HTTP 400，导出条数或大小超限。
  *
+ */
+
+/**
+ * @api {post} /harness/v1/tasks 创建持久化长任务
+ * @apiName HarnessCreateTask
+ * @apiGroup Harness
+ * @apiVersion 1.0.0
+ * @apiDescription 创建 Task 并启动初始规划。平台按依赖图调度 child run，累计预算并以受信证据验收整体目标。
+ *                 <p>默认 child run 为 16 轮、64 次工具调用、15 分钟墙钟和 10 分钟活动时间。长外部等待继续消耗 Task 墙钟时间，活动预算在等待期间暂停。模型输入默认 128 KiB，上限 256 KiB，实际值还受模型、worker 和完整传输 envelope 大小约束。</p>
+ *                 <p>模型 worker 需要提供 model.task-plan-v1、model.task-replan-v1、model.task-review-v1 和 model.task-summary-v1 能力。服务提供方通过 RuntimeAdmin enable-tasks 显式启用已有租户策略。</p>
+ * @apiUse HarnessAuth
+ * @apiUse HarnessIdempotency
+ * @apiUse HarnessJson
+ * @apiBody {Object} input 整体目标输入。
+ * @apiBody {String{1..32768}} input.instruction 整体目标及约束。
+ * @apiBody {String[]} input.attachmentIds 最多 16 个本用户 ready 且未到期的输入文件 ID，无附件传 []。
+ * @apiBody {String} [model] 模型名称或名称@版本。
+ * @apiBody {String} [runtime] 执行器名称或名称@版本。
+ * @apiBody {String[]} [skills] 获授权且兼容的技能，[] 表示禁用技能。
+ * @apiBody {Number=1,2} [maxParallel=2] 最大并行子目标数。
+ * @apiBody {Number{60000..86400000}} [deadlineMillis=86400000] 从创建时起计算的墙钟期限，单位为毫秒。
+ * @apiBody {Object} [budget] 整体预算，租户和模型 profile 可进一步收紧。
+ * @apiBody {Number{1..256}} [budget.rounds=256] 全部 child run 累计执行轮次。
+ * @apiBody {Number{1..1024}} [budget.toolCalls=1024] 累计工具调用次数。
+ * @apiBody {Number{1..16}} [budget.planningCalls=16] 初始规划、重规划和复核累计调用次数。各阶段分别最多 4、8、4 次。
+ * @apiBody {Number{0..32}} [budget.summaryCalls=32] 检查点语义摘要次数。
+ * @apiBody {Number{1..21600000}} [budget.activeMillis=21600000] 累计活动时间，单位为毫秒。
+ * @apiBody {Number{4096..262144}} [budget.inputBytes=131072] 单次模型输入字节预算。
+ * @apiBody {String} [parentTaskId] 同用户的终态父 Task，创建关联 successor Task。
+ * @apiBody {Object[]} [evidenceReferences] 显式继承父 Task 已确认的证据，最多 128 项，须同时提供 parentTaskId。
+ * @apiBody {String} evidenceReferences.runId 证据来源 run。
+ * @apiBody {String} evidenceReferences.intent 来源工具调用 intent。
+ * @apiBody {String} evidenceReferences.resultHash 来源结果的 64 位小写十六进制摘要。
+ * @apiParamExample {json} 创建长任务
+ *     {"input":{"instruction":"并行核对两份巡检资料，汇总差异并生成报告","attachmentIds":["input-east","input-west"]},"maxParallel":2,"deadlineMillis":86400000}
+ * @apiSuccess (202) {String} taskId 持久化 Task ID。
+ * @apiSuccess (202) {String} state 初始为 planning。
+ * @apiSuccess (202) {Number} planVersion 初始为 0，首版计划通过校验后为 1。
+ * @apiSuccess (202) {Object} budget 实际采用的整体预算。完整响应字段见查询长任务。
+ * @apiError (接口错误) TASK_POLICY_MIGRATION_REQUIRED HTTP 400，租户须启用长任务策略。
+ * @apiError (接口错误) TASK_PLANNING_CAPABILITY_UNAVAILABLE HTTP 400，所选模型缺少可用任务阶段能力。
+ * @apiError (接口错误) TASK_EVIDENCE_REFERENCE_INVALID HTTP 400，证据来源、确认状态或摘要校验失败。
+ */
+
+/**
+ * @api {get} /harness/v1/tasks/:taskId 查询长任务
+ * @apiName HarnessReadTask
+ * @apiGroup Harness
+ * @apiVersion 1.0.0
+ * @apiDescription 返回 Task 快照。blocked 表示需要补充条件，可发送新要求继续重规划。succeeded、failed、cancelled、timed_out 为终态。终态后的输入创建关联 successor Task。
+ *                 <p>总体验收要求所有必需子目标已验收、物理执行账本已确认、活动等待已结束，并通过任务范围 CompletionGuard。模型复核意见用于辅助判断。任务输入和产物在活跃期间固定保留，默认延长至终态后 24 小时。</p>
+ * @apiUse HarnessAuth
+ * @apiParam {String} taskId Task ID。
+ * @apiSuccess {String} taskId Task ID。
+ * @apiSuccess {String} state planning、running、replanning、reviewing、blocked、succeeded、failed、cancelled 或 timed_out。
+ * @apiSuccess {String} mode managed 或 single-run，历史 run 以 single-run 模式回填。
+ * @apiSuccess {Number} version Task 版本。
+ * @apiSuccess {Number} eventSeq 最新任务事件序号。
+ * @apiSuccess {Object} goal 初始 input，包含 instruction 和 attachmentIds。
+ * @apiSuccess {Number} inputRevision 已接收的最新输入修订。
+ * @apiSuccess {Number} plannedInputRevision 当前计划已纳入的输入修订。
+ * @apiSuccess {Number} planVersion 当前计划版本。
+ * @apiSuccess {Object} plan 已校验的计划，包含 planVersion、strategy、budget 和 subgoals。
+ * @apiSuccess {Object[]} subgoals 子目标，包含历史已替换条目，可按 planVersion 和 state 筛选。
+ * @apiSuccess {String} subgoals.id 子目标 ID。
+ * @apiSuccess {String} subgoals.title 子目标标题。
+ * @apiSuccess {String} subgoals.state pending、starting、running、accepted、needs_recovery 或 superseded。
+ * @apiSuccess {String[]} subgoals.dependencies 前置子目标 ID。
+ * @apiSuccess {Object} subgoals.acceptance description、minEvidence 和 evidenceTypes 验收约束。
+ * @apiSuccess {String[]} subgoals.capabilities 所需能力。
+ * @apiSuccess {Boolean} subgoals.required 是否为整体成功的必需子目标。
+ * @apiSuccess {Number} subgoals.generation 当前执行代数。
+ * @apiSuccess {Number} subgoals.recoveryAttempts 已用恢复次数，单子目标最多 3 次。
+ * @apiSuccess {String} [subgoals.runId] 当前 child run ID。
+ * @apiSuccess {Number} subgoals.planVersion 此条目所属计划版本。
+ * @apiSuccess {Object[]} subgoals.evidence 已采纳的来源证据。
+ * @apiSuccess {Object[]} runs 全部 child run 的独立快照，通过 /runs/:runId 读取详情和原始事件。
+ * @apiSuccess {Object} budget 实际整体预算，字段与创建长任务的 budget 相同。
+ * @apiSuccess {Object} usage 跨 run 累计账本，轮次和工具用量在接续后继续累计。
+ * @apiSuccess {Number} usage.rounds 执行轮次。
+ * @apiSuccess {Number} usage.tool_calls 工具调用次数。
+ * @apiSuccess {Number} usage.planning_calls 规划类调用次数。
+ * @apiSuccess {Number} usage.summary_calls 检查点摘要次数。
+ * @apiSuccess {Number} usage.active_millis 累计活动时间。
+ * @apiSuccess {Number} usage.prompt_tokens 模型输入 Token。
+ * @apiSuccess {Number} usage.completion_tokens 模型输出 Token。
+ * @apiSuccess {Object[]} waiting 尚待确认的外部执行。
+ * @apiSuccess {String} waiting.execution_ref 受控外部执行引用。
+ * @apiSuccess {String} waiting.status pending、submitting、running、unknown 或 cancel_requested。
+ * @apiSuccess {String} waiting.provider 外部 provider。
+ * @apiSuccess {String} waiting.mode job 或 session。
+ * @apiSuccess {Number} waiting.next_poll_at 下次唤醒时间，Unix 毫秒。
+ * @apiSuccess {Number} waiting.deadline_at 外部执行期限，Unix 毫秒。
+ * @apiSuccess {String} waiting.run_id 来源 child run。
+ * @apiSuccess {Number} activeChildren 活跃子目标数。
+ * @apiSuccess {Number} maxParallel 最大并行度。
+ * @apiSuccess {Number} recoveryAttempts Task 累计恢复次数，最多 8 次。
+ * @apiSuccess {Number} deadlineAt Task 墙钟期限，Unix 毫秒。
+ * @apiSuccess {Object} completion 总体验收结论及证据。
+ * @apiSuccess {Object} [completion.review] 模型复核意见，含 verdict、satisfiedConditions、missingEvidence、evidence 和 nextAction。
+ * @apiSuccess {Object} [completion.guard] Java guard 结果，包含 satisfied 与 checks。各检查项的 missing 为验收缺口。
+ * @apiSuccess {Object[]} [completion.evidence] 可复核的受信来源证据。
+ * @apiSuccess {Object} [lastError] 最近诊断或缺失条件。
+ * @apiSuccess {String} [parentTaskId] 关联父 Task。
+ * @apiSuccess {Number} createdAt 创建时间，Unix 毫秒。
+ * @apiSuccess {Number} updatedAt 最近更新时间，Unix 毫秒。
+ */
+
+/**
+ * @api {get} /harness/v1/tasks/:taskId/events 读取长任务事件
+ * @apiName HarnessTaskEvents
+ * @apiGroup Harness
+ * @apiVersion 1.0.0
+ * @apiDescription 按任务级单调游标读取事件。保存 nextCursor 并传入下次 after。Accept 为 text/event-stream 时返回 SSE，可使用 Last-Event-ID 续读。子 run 的原始证据事件通过 /runs/:runId/events 读取。
+ * @apiUse HarnessAuth
+ * @apiParam {String} taskId Task ID。
+ * @apiHeader {String} [Accept=application/json] application/json 或 text/event-stream。
+ * @apiHeader {String} [Last-Event-ID] 续读事件序号，after 同时存在时须一致。
+ * @apiQuery {Number} [after=0] 返回此任务事件序号之后的数据。
+ * @apiQuery {Number{1..1000}} [limit=100] 每页数量。
+ * @apiSuccess {Object[]} events 任务事件。
+ * @apiSuccess {String} events.taskId Task ID。
+ * @apiSuccess {Number} events.eventSeq 事件序号。
+ * @apiSuccess {Number} events.taskVersion 此事件对应的 Task 版本。
+ * @apiSuccess {String} events.type 事件类型，例如 task.input.appended、task.plan.accepted 或 task.succeeded。
+ * @apiSuccess {Number} events.occurredAt 发生时间，Unix 毫秒。
+ * @apiSuccess {Number} events.schemaVersion 事件结构版本，当前为 1。
+ * @apiSuccess {Object} events.data 事件业务字段。
+ * @apiSuccess {Number} nextCursor 本页最后事件序号，无数据时保持 after。
+ * @apiSuccess {Object} snapshot 当前完整 Task 快照。
+ */
+
+/**
+ * @api {post} /harness/v1/tasks/:taskId/messages 补充长任务要求
+ * @apiName HarnessTaskMessage
+ * @apiGroup Harness
+ * @apiVersion 1.0.0
+ * @apiDescription 追加要求并递增 inputRevision。平台在安全检查点重规划，plannedInputRevision 追上 inputRevision 后表示要求已纳入计划。回答子 run 的问题使用该 run 的 /messages，审批使用对应 run 的审批接口。
+ *                 <p>Task 已终态时创建关联 successor Task，响应中的 taskId 为新 Task ID，客户端须切换事件游标。已确认的父 Task 证据通过 evidenceReferences 显式继承。审批和授权按新任务重新校验。</p>
+ * @apiUse HarnessAuth
+ * @apiUse HarnessIdempotency
+ * @apiUse HarnessJson
+ * @apiParam {String} taskId Task ID。
+ * @apiBody {Object} input 补充输入。
+ * @apiBody {String{1..32768}} input.instruction 新要求。
+ * @apiBody {String[]} input.attachmentIds 最多 16 个附件，无附件传 []。
+ * @apiBody {Object[]} [evidenceReferences] 显式引用父 Task 已确认的证据，元素含 runId、intent 和 resultHash。
+ * @apiParamExample {json} 补充要求
+ *     {"input":{"instruction":"报告再按区域分别统计异常数量","attachmentIds":[]}}
+ * @apiSuccess (202) {String} taskId 当前或新创建的 successor Task ID。
+ * @apiSuccess (202) {Number} inputRevision 已接收的输入修订。完整响应为 Task 快照。
+ */
+
+/**
+ * @api {post} /harness/v1/tasks/:taskId/cancel 取消长任务
+ * @apiName HarnessCancelTask
+ * @apiGroup Harness
+ * @apiVersion 1.0.0
+ * @apiDescription 发送空 JSON 对象 {}，级联取消 child run、模型作业、工具作业和外部执行。请求可按相同幂等键重试。外部取消与晚到结果继续按 executionRef 对账，可通过 waiting 和子 run 的 executionSettlement 查询确认状态。
+ * @apiUse HarnessAuth
+ * @apiUse HarnessIdempotency
+ * @apiUse HarnessJson
+ * @apiParam {String} taskId Task ID。
+ * @apiParamExample {json} 取消请求
+ *     {}
+ * @apiSuccess (202) {String} taskId Task ID。
+ * @apiSuccess (202) {String} state cancelled，已终态的 Task 保持其终态。完整响应为 Task 快照。
  */
 
 /**

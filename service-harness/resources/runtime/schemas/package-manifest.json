@@ -220,6 +220,14 @@
                 "enum": [
                   "tool"
                 ]
+              },
+              "executionMode": {
+                "type": "string",
+                "enum": [
+                  "sync",
+                  "job",
+                  "session"
+                ]
               }
             },
             "required": [

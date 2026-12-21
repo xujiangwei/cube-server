@@ -152,6 +152,17 @@ final class HarnessBusiness implements AutoCloseable {
                     return reply(200, execution.taskProfiles(identity));
                 case CreateRun:
                     return reply(202, execution.create(identity, idem, body));
+                case CreateTask:
+                    return reply(202, execution.createTask(identity, idem, body));
+                case ReadTask:
+                    return reply(200, execution.readTask(identity, id));
+                case TaskMessage:
+                    return reply(202, execution.taskMessage(identity, id, idem, body));
+                case CancelTask:
+                    return reply(202, execution.cancelTask(identity, id, idem));
+                case TaskEvents:
+                    long[] taskCursor = cursor(data.optString("query", ""), data.optString("lastEventId", ""));
+                    return reply(200, execution.taskEvents(identity, id, taskCursor[0], (int) taskCursor[1]));
                 case ReadRun:
                     return reply(200, execution.read(approver ? execution.owner(identity, id) : identity, id));
                 case AppendMessage:

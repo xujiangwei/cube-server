@@ -116,7 +116,7 @@ public final class InferenceStore {
         if (j == null
                 || !worker.equals(j.optString("worker_id"))
                 || !instance.equals(j.optString("instance_id"))
-                || j.getInt("execution_protocol") != 3) {
+                || (j.getInt("execution_protocol") < 3 || j.getString("model_id").equals("scripted"))) {
             throw new StoreException("JOB_EVIDENCE_MISMATCH");
         }
         return j;
@@ -152,7 +152,7 @@ public final class InferenceStore {
             String requestHash,
             JSONObject request) {
         if (!hash(request).equals(requestHash)
-                || canonical(request).getBytes(StandardCharsets.UTF_8).length > 131072) {
+                || canonical(request).getBytes(StandardCharsets.UTF_8).length > 524288) {
             throw new StoreException("INFERENCE_REQUEST_INVALID");
         }
         return store.tx(
@@ -573,7 +573,7 @@ public final class InferenceStore {
                         JSONObject e = events.getJSONObject(n);
                         String value = e.getString("event_json");
                         bytes += value.getBytes(StandardCharsets.UTF_8).length;
-                        if (bytes > 131072) {
+                        if (bytes > 524288) {
                             break;
                         }
                         cursor = e.getLong("event_seq");
