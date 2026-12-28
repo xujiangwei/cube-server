@@ -73,9 +73,9 @@ public final class SpecializedDetectionScheduler {
     private boolean closed;
 
     /**
-     * 轮转游标，用于等负载候选者的确定性轮转。
+     * 准入序号，用于比较同类请求最近一次选中提供方的先后顺序。
      */
-    private long cursor;
+    private long admissionSequence;
 
     /**
      * 检测提供方，对应一个已注册的 Python 单元连接。
@@ -89,6 +89,11 @@ public final class SpecializedDetectionScheduler {
          * 与单元通信的上下文。
          */
         final TalkContext context;
+        /**
+         * 各操作、profile 和切片组合最后一次选中本提供方的准入序号。
+         */
+        final Map<String, Long> lastAdmission = new HashMap<>();
+        long lastAdmissionSequence;
         /**
          * 正在启动的会话数。
          */
@@ -332,6 +337,7 @@ public final class SpecializedDetectionScheduler {
             List<String> profiles = SpecializedDetectionCapabilities.profiles(p.unit.getCapability());
             if (!profiles.equals(p.profiles)) {
                 p.profiles = profiles;
+                p.lastAdmission.clear();
                 p.reportedAt = 0;
                 p.slicedProfiles.clear();
             }
@@ -508,7 +514,12 @@ public final class SpecializedDetectionScheduler {
             }
             return new Reservation(s.provider, s, input.operation);
         }
-        List<Provider> candidates = new ArrayList<>();
+        boolean start = "start".equals(input.operation);
+        boolean sliced = input.isSliced();
+        String route = input.operation + ":" + sliced + ":" + input.profile;
+        Provider selected = null;
+        int lowestLoad = Integer.MAX_VALUE;
+        long oldestAdmission = Long.MAX_VALUE;
         boolean registered = false, profile = false, supported = false, ready = false, profileReady = false;
         for (Provider p : providers.values()) {
             registered |= !p.profiles.isEmpty();
@@ -516,28 +527,34 @@ public final class SpecializedDetectionScheduler {
             profile = true;
             boolean available = ready(p);
             profileReady |= available;
-            if (input.isSliced() && !p.slicedProfiles.contains(input.profile)) continue;
+            if (sliced && !p.slicedProfiles.contains(input.profile)) continue;
             supported = true;
             if (!available) continue;
             ready = true;
-            if ("start".equals(input.operation) ? active(p) + p.starting < max(p) : p.images == 0) {
-                candidates.add(p);
+            int sessionsInUse = active(p) + p.starting;
+            if (start ? sessionsInUse >= max(p) : p.images != 0) continue;
+            int load = sessionsInUse + p.images;
+            long lastAdmission = p.lastAdmission.getOrDefault(route, 0L);
+            if (selected == null || load < lowestLoad || (load == lowestLoad
+                    && (lastAdmission < oldestAdmission || (lastAdmission == oldestAdmission
+                    && p.lastAdmissionSequence < selected.lastAdmissionSequence)))) {
+                selected = p;
+                lowestLoad = load;
+                oldestAdmission = lastAdmission;
             }
         }
-        if (candidates.isEmpty()) {
+        if (selected == null) {
             throw SpecializedDetectionException.unit(!registered || (profile && !profileReady) || (supported && !ready)
                     ? 30 : !profile || !supported ? 1 : 7);
         }
-        // 排序前先轮转，使等负载的候选者获得确定性的轮询次序。
-        Collections.rotate(candidates, -(int) Math.floorMod(cursor++, (long) candidates.size()));
-        candidates.sort(Comparator.comparingInt(p -> active(p) + p.starting + p.images));
-        Provider p = candidates.get(0);
-        if ("start".equals(input.operation)) {
-            p.starting++;
+        selected.lastAdmissionSequence = ++admissionSequence;
+        selected.lastAdmission.put(route, selected.lastAdmissionSequence);
+        if (start) {
+            selected.starting++;
         } else {
-            p.images++;
+            selected.images++;
         }
-        return new Reservation(p, null, input.operation);
+        return new Reservation(selected, null, input.operation);
     }
 
     /**

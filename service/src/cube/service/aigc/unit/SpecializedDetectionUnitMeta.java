@@ -9,6 +9,7 @@ package cube.service.aigc.unit;
 import cell.core.talk.TalkContext;
 import cell.core.talk.dialect.ActionDialect;
 import cell.util.Utils;
+import cell.util.log.Logger;
 import cube.aigc.SpecializedDetectionException;
 import cube.common.Packet;
 import cube.common.entity.AIGCChannel;
@@ -274,6 +275,8 @@ public final class SpecializedDetectionUnitMeta extends UnitMeta {
                 sentToUnit = true;
                 sent = true;
             }
+            Logger.d(getClass(), "Dispatch specialized detection " + input.operation + " sn=" + sn
+                    + " unit=" + unit.getContact().getDomain().getName() + "/" + unit.getContact().getId());
             ActionDialect dialect = service.getCellet().transmit(context, request.toDialect(), Math.max(1, remaining()), sn);
             if (dialect != null) {
                 captureResponse(new Packet(dialect));

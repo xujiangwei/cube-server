@@ -41,6 +41,13 @@ public final class SpecializedDetectionCapabilitiesTest {
             check(decoded.getSubtasks().equals(names),"defensive subtask copy");
             check(!decoded.toJSON().has("specializedDetection"),"no capability extension field");
         }
+        AIGCUnit replica = registry.setup(new Contact(901L, "domain"),
+                Collections.singletonList(new AICapability(original.getCapability().toJSON())), new Context()).get(0);
+        check(registry.getAll().size() == 2 && !key.equals(replica.getQueryKey()), "independent contacts register two detection providers");
+        Context reconnect = new Context();
+        AIGCUnit updated = registry.setup(contact, Collections.singletonList(old), reconnect).get(0);
+        check(registry.getAll().size() == 2 && updated == original && updated.getContext() == reconnect,
+                "reconnecting one contact does not create a replica or replace the other provider");
         AICapability audio = new AICapability("Audio","AudioProcessing","2.0",Arrays.asList("A","B"),"text");
         check(SpecializedDetectionCapabilities.profiles(audio).isEmpty() && audio.containsSubtask("B"),"other units retain task semantics");
     }

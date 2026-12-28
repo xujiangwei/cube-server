@@ -34,7 +34,7 @@ public final class SpecializedDetectionTest {
      * @throws Exception 用例执行失败时抛出
      */
     public static void main(String[] args) throws Exception {
-        validation(); defaults(); images(); streams(); reservationAndQueues(); timeoutAndLateReply(); retention(); configurationAndFailures();
+        validation(); defaults(); images(); sameChannelBalancing(); streams(); reservationAndQueues(); timeoutAndLateReply(); retention(); configurationAndFailures();
         System.out.println("SpecializedDetectionTest: " + assertions + " assertions passed");
     }
 
@@ -119,6 +119,65 @@ public final class SpecializedDetectionTest {
             f.invoke(image("fire-smoke")).error(31, 502);
             f.cellet.malformed = false; f.invoke(image("fire-smoke")).success();
             until(() -> available(f) == 4, "errors release image/start occupancy");
+        }
+    }
+
+    /**
+     * 同一通道交替请求不同检测能力，同时验证各自的轮转和并发准入。
+     */
+    static void sameChannelBalancing() throws Exception {
+        try (Fixture f = new Fixture(2)) {
+            AIGCUnit first = f.service.units.get(0), second = f.service.units.get(1);
+            second.getCapability().setSubtasks(Arrays.asList("ObjectDetection", "fire-smoke", "uav-fire-smoke"));
+            SpecializedDetectionScheduler scheduler = f.service.getSpecializedDetections();
+            check(scheduler.report(second.getContext(), SpecializedDetectionCapabilitiesTest.state(2, "ready", 2,
+                    "uav-fire-smoke")), "second provider ready with fewer profiles");
+            List<TalkContext> fireRoutes = new ArrayList<>();
+            List<TalkContext> slicedRoutes = new ArrayList<>();
+            List<TalkContext> streamRoutes = new ArrayList<>();
+            JSONObject sliced = image("uav-fire-smoke");
+            sliced.getJSONObject("option").put("sliced", true);
+            for (int i = 0; i < 6; i++) {
+                f.invoke(image("fire-smoke")).success();
+                fireRoutes.add(f.cellet.contexts.get(f.cellet.contexts.size() - 1));
+                f.invoke(sliced).success();
+                slicedRoutes.add(f.cellet.contexts.get(f.cellet.contexts.size() - 1));
+                f.invoke(image("thing")).success();
+                check(f.cellet.contexts.get(f.cellet.contexts.size() - 1) == first.getContext(), "thing uses its only provider");
+                f.cellet.status = "running";
+                Reply stream = f.invoke(start());
+                stream.success();
+                TalkContext streamOwner = f.cellet.contexts.get(f.cellet.contexts.size() - 1);
+                streamRoutes.add(streamOwner);
+                f.cellet.status = "stopped";
+                f.invoke(control("stop", stream.id())).success();
+                check(f.cellet.contexts.get(f.cellet.contexts.size() - 1) == streamOwner, "stop stays with its stream owner");
+            }
+            for (List<TalkContext> routes : Arrays.asList(fireRoutes, slicedRoutes, streamRoutes)) {
+                check(Collections.frequency(routes, first.getContext()) == 3
+                                && Collections.frequency(routes, second.getContext()) == 3,
+                        "same-channel requests for each operation reach both eligible providers");
+            }
+        }
+        try (Fixture f = new Fixture(2)) {
+            f.cellet.entered = new CountDownLatch(2);
+            f.cellet.release = new CountDownLatch(1);
+            Reply first = f.invoke(image("fire-smoke"));
+            Reply second = f.invoke(image("fire-smoke"));
+            check(f.cellet.entered.await(2, TimeUnit.SECONDS), "same-channel images run concurrently");
+            check(f.cellet.contexts.get(0) != f.cellet.contexts.get(1), "concurrent images occupy different providers");
+            expect(7, () -> f.invoke(image("fire-smoke")));
+            f.cellet.release.countDown();
+            first.success();
+            second.success();
+        }
+        try (Fixture f = new Fixture(2)) {
+            f.invoke(start()).success();
+            TalkContext streamOwner = f.cellet.contexts.get(0);
+            for (int i = 0; i < 2; i++) {
+                f.invoke(image("fire-smoke")).success();
+                check(f.cellet.contexts.get(i + 1) != streamOwner, "lower load takes precedence over rotation");
+            }
         }
     }
 

@@ -84,6 +84,11 @@ public final class CapabilityRouter {
     private final Map<Long, DetectionPending> detectionPending = new HashMap<>();
 
     /**
+     * 检测请求选路序号，用于在合格端点中选择最久未承接同类请求的端点。
+     */
+    private long detectionSelectionSequence;
+
+    /**
      * 能力查询线程池；为 {@code null} 表示路由器未启动。
      */
     private ExecutorService queries;
@@ -133,6 +138,7 @@ public final class CapabilityRouter {
         completions.clear();
         detectionStreams.clear();
         detectionPending.clear();
+        detectionSelectionSequence = 0;
     }
 
     /**
@@ -172,6 +178,7 @@ public final class CapabilityRouter {
             if (state.source == source) {
                 state.snapshot = null;
                 state.disconnected = true;
+                state.detectionSelections.clear();
             }
         }
         completions.entrySet().removeIf(e -> e.getValue().source == source);
@@ -434,10 +441,13 @@ public final class CapabilityRouter {
             }
             return owner.director;
         }
-        List<Director> eligible = new ArrayList<>();
+        String route = input.operation + ":" + input.isSliced() + ":" + input.profile;
+        Director selected = null;
+        long oldestSelection = Long.MAX_VALUE;
         boolean registered = false, profile = false, ready = false, supported = false, profileReady = false;
         for (Director director : candidates()) {
-            JSONObject caps = states.get(director).snapshot.json.optJSONObject("specializedDetection");
+            State state = states.get(director);
+            JSONObject caps = state.snapshot.json.optJSONObject("specializedDetection");
             if (caps == null || caps.optInt("version") != 1) {
                 continue;
             }
@@ -461,18 +471,27 @@ public final class CapabilityRouter {
                 available |= provider.optInt("start".equals(input.operation) ? "availableSessions" : "availableImages") > 0;
             }
             if (available) {
-                eligible.add(director);
+                long lastSelection = state.detectionSelections.getOrDefault(route, 0L);
+                if (selected == null || lastSelection < oldestSelection || (lastSelection == oldestSelection
+                        && state.lastDetectionSelection < states.get(selected).lastDetectionSelection)) {
+                    selected = director;
+                    oldestSelection = lastSelection;
+                }
             }
         }
-        if (eligible.isEmpty()) {
+        if (selected == null) {
             throw SpecializedDetectionException.unit(!registered || (profile && !profileReady) || (supported && !ready)
                     ? 30 : !profile || !supported ? 1 : 7);
         }
-        // Profile 字符串会原样转发给 Python，不按调用方传入的取值保留游标。
-        String key = "specializedDetection:" + input.operation;
-        long cursor = cursors.getOrDefault(key, 0L);
-        cursors.put(key, cursor == Long.MAX_VALUE ? 0 : cursor + 1);
-        return eligible.get((int) Math.floorMod(cursor, (long) eligible.size()));
+        // 仅为已匹配注册能力的请求保存历史，限制长期能力变更带来的累积。
+        State target = states.get(selected);
+        target.lastDetectionSelection = ++detectionSelectionSequence;
+        Map<String, Long> selections = target.detectionSelections;
+        selections.put(route, target.lastDetectionSelection);
+        if (selections.size() > 4096) {
+            selections.remove(selections.keySet().iterator().next());
+        }
+        return selected;
     }
 
     /**
@@ -1020,6 +1039,11 @@ public final class CapabilityRouter {
          * 上次快照的原文，用于判断能力是否发生变化。
          */
         String description;
+        /**
+         * 各操作、profile 和切片组合最后一次选中本端点的序号，按访问顺序保留。
+         */
+        final Map<String, Long> detectionSelections = new LinkedHashMap<>(16, 0.75f, true);
+        long lastDetectionSelection;
 
         /**
          * 构造方法。

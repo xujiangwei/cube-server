@@ -64,7 +64,7 @@ public final class SpecializedDetectionRoutingTest {
             f.performer.getCapabilityRouter().connected(owner.director,replacement.speaker);
             expect(3,()->invoke(f,TOKEN,control("status",id)));
         }
-        heterogeneous(); http(); System.out.println("SpecializedDetectionRoutingTest: "+assertions+" assertions passed");
+        heterogeneous(); sameChannelBalancing(); http(); System.out.println("SpecializedDetectionRoutingTest: "+assertions+" assertions passed");
     }
 
     static void heterogeneous() throws Exception {
@@ -103,6 +103,23 @@ public final class SpecializedDetectionRoutingTest {
             expect(7,()->router.sent(selected,thing.speaker,p.toDialect()));
             thingCaps.put("availableImages",1).put("profiles",new JSONArray().put("fire-smoke"));
             expect(1,()->router.sent(selected,thing.speaker,p.toDialect()));
+        }
+    }
+
+    static void sameChannelBalancing() throws Exception {
+        try (Fixture f = new Fixture()) {
+            Node a = f.add("a", true), b = f.add("b", true);
+            CapabilityRoutingTest.until(() -> f.performer.getCapabilityRouter().candidates().size() == 2);
+            provider(f, b).put("profiles", new JSONArray().put("fire-smoke"));
+            JSONObject thing = image();
+            thing.getJSONObject("option").put("profile", "thing");
+            List<String> fireRoutes = new ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                fireRoutes.add(invoke(f, TOKEN, image()).getString("service"));
+                check(a.name.equals(invoke(f, TOKEN, thing).getString("service")), "thing uses its only service");
+            }
+            check(Collections.frequency(fireRoutes, a.name) == 3 && Collections.frequency(fireRoutes, b.name) == 3,
+                    "interleaved requests on one channel still use both eligible services");
         }
     }
 

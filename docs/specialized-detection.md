@@ -16,7 +16,8 @@ Python 配置生效后设置 `subtask=None`，以已有 `subtasks` 数组序列�
 不增加 `AICapability` 专项字段。保留 description 与主 subtask，查询键保持稳定。
 Java 只对 `SpecializedDetection` 解释后续项为 profile；其他 Unit 仍使用原子任务语义。
 同一连接重新注册更新完整 subtasks（含能力删除），沿用 Unit 对象、计数和会话关联。
-本版本要求节点统一升级，无旧节点隐含能力回退。
+并行部署的 Python 单元应使用各自的登录联系人身份。同一域名下以相同联系人 ID 重复注册同一能力，会更新同一单元条目。
+参与调度的节点须支持下述状态上报协议，Java 按注册列表判断 profile 支持。
 
 ## 内部状态 action
 
@@ -61,6 +62,9 @@ null、空数组、空白名称与错误类型返回参数错误。Java 不枚�
 `status/stop` 根据 streamId 回到原会话提供方，不再按 profile 选择；停止期间仍允许控制请求。
 
 service、dispatcher 先匹配注册 profile，再检查就绪、切片和剩余容量，发送前复核。
+同一 channel 的图片检测和新视频流都逐请求选单元。service 优先选择当前占用较少的单元。
+候选单元负载相同时，优先使用最久未承接相同操作、profile 和切片要求的单元。
+多 service 部署时，dispatcher 也按这三个条件在合格端点间轮转。
 无有效提供方或匹配节点未就绪返回 503；不支持请求能力返回 400；匹配且就绪但容量耗尽返回 429。
 Java 未配置会话限制时采用 Python maxSessions；显式全局和节点限制均取更小值。
 所有 profile 共用该节点的会话预算和图像准入，不会按 profile 复制容量。
@@ -69,11 +73,17 @@ Java 未配置会话限制时采用 Python maxSessions；显式全局和节点�
 Harness 保持 `harness.media.dedicated` 独占部署前提，媒体预检、持久预留和实际发送使用同样的
 profile/切片/有效就绪/图像余量匹配条件。同一联系人只有一个持久物理槽位，未知执行保留槽位直到物理完成回执。
 
+## 更新与核验
+
+1. 使用 JDK 8 构建并更新 `cube-service-3.0.jar`。使用 REST 网关时，同时更新 `cube-dispatcher-3.0.jar`。沿用现有 Python 单元和配置。Java 重启会清空会话路由，先结束在途视频流。
+2. 确认至少两个 SD 单元使用独立联系人身份，已上报 `ready`，都有余量且支持待测的 profile 和切片要求。
+3. 在单元都空闲时，用同一 channel 交替提交不同 profile 的图片检测，等上一条返回后再发下一条。在 service 的 DEBUG 日志中按响应的 `sn` 查找 `Dispatch specialized detection`，确认共享 profile 的请求命中不同的 `unit`。也可在同一 channel 启动两路视频流，确认各流的 `status` 和 `stop` 都回到该流启动时的单元。
+
 ## 验证入口
 
 - `cube.service.test.SpecializedDetectionCapabilitiesTest`：七种注册组合、查询键与对象稳定、能力增删、状态序号/租约、异构节点和上限收紧。
-- `cube.service.test.SpecializedDetectionTest`：服务协议、生命周期、共享容量、超时和会话归属。
-- `cube.dispatcher.test.SpecializedDetectionRoutingTest`：异构节点选路、发送前复核和真实本机 REST 错误映射。
+- `cube.service.test.SpecializedDetectionTest`：同一 channel 的交替和并发派发、服务协议、共享容量、超时和会话归属。
+- `cube.dispatcher.test.SpecializedDetectionRoutingTest`：同一 channel 跨端点轮转、异构节点选路、发送前复核和真实本机 REST 错误映射。
 - `cube.service.test.SpecializedDetectionShmTest`（`service/transport-test`）：真实 SHM、Python 实际能力序列化及独立状态发布/ACK、三 profile dummy 图片和视频控制。
 - `service-harness-skill` 的 `ant test`：严格 schema、类别参数、就绪/切片预检、真实 JDBC 持久槽位与原有媒体链路。
 - Python：`python -m unittest discover -s tests -p "test_specialized_detection*.py"`，以及 `test_detection_profiles.py`、`test_unit_initialization.py`。
