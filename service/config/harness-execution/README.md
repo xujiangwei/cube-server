@@ -50,9 +50,9 @@ Java 按与 Python 一致的 `openai-wire-v1` 结构计量实际模型输入，w
 
 关闭 evidenceAdjustment 可比较既有推进策略；两组都保留修复后的错误投影和相同观测。不要同时切换历史压缩、语义摘要、模型或固定流程再把结果归因于本开关。当前总执行上限是轮次、工具数、修复数和期限，加上每次上下文/wire 上限；实际 token 用量另计，未实现任务总 token/金额硬准入。缺测不作零成本。比较与冻结方法见[评测方案](../../../service-harness/TRACE.md)。
 
-通用模型须在 Java ModelProfile 和 Python `model` 配置中显式指定 `nativeTools`。`false` 对应 `openai-json-v2`，`true` 对应 `openai-tools-v2`；模型名称仅用于身份/路由。Java `ModelProfiles.model(name,nativeTools,contextTokens)` 支持显式能力。旧 Baize/Baize2 节点保留兼容默认；未知模型省略能力时拒绝启动，能力与固定请求冲突时拒绝执行。
+通用模型须在 Java ModelProfile 和 Python `model` 配置中显式指定 `nativeTools`。`false` 对应 `openai-json`，`true` 对应 `openai-tools`；模型名称仅用于身份/路由。Java `ModelProfiles.model(name,nativeTools,contextTokens)` 支持显式能力。所有部署模型均显式声明能力，省略时拒绝启动，能力与固定请求冲突时拒绝执行。
 
-默认 Baize/Baize2 继续使用 `transport-bytes-v1`，snapshot 的 `budgetMeasurement.accuracy=estimated`；没有随包交付已验证的远端 tokenizer/聊天模板资产。需要精确计数时，在私有 Java `libs/` 安装实现 `ModelBudgets.Counter` 的可信类，通过 `model.token.counter.classes` 注册；使用独立版本的 tokenizer/template 描述符，将预算版本设为 `model-tokens-v1`。计数器必须精确匹配模型、adapter、tokenizer 资产及聊天模板版本，分别计算完整上下文和实际推理 wire（含工具定义、模板帧和修复提示），不能只对 JSON 序列化文本分词。没有或有多个匹配计数器时拒绝；字节上限独立保留。此 SPI 不构成任何实际模型的 tokenizer 认证，实际 usage 仍由 Java 推理账本结算。
+默认 Baize/Baize2 继续使用 `transport-bytes`，snapshot 的 `budgetMeasurement.accuracy=estimated`；没有随包交付已验证的远端 tokenizer/聊天模板资产。需要精确计数时，在私有 Java `libs/` 安装实现 `ModelBudgets.Counter` 的可信类，通过 `model.token.counter.classes` 注册；使用独立版本的 tokenizer/template 描述符，将预算版本设为 `model-tokens-v1`。计数器必须精确匹配模型、adapter、tokenizer 资产及聊天模板版本，分别计算完整上下文和实际推理 wire（含工具定义、模板帧和修复提示），不能只对 JSON 序列化文本分词。没有或有多个匹配计数器时拒绝；字节上限独立保留。此 SPI 不构成任何实际模型的 tokenizer 认证，实际 usage 仍由 Java 推理账本结算。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -91,7 +91,7 @@ POST `/harness/v1/runs` 示例：
 
 单版本 ID 可省略映射；多版本未声明当前版本时启动失败，不按版本字符串大小猜测。明确传 `名称@版本` 可选择其他已发布版本。
 
-`toolSetVersion` 属于各 runtime 文件：resources 使用 `resource-tools-v1`，可信执行器使用 `broker-tools` 或 `sandbox-tools`。`execution.json` 的 requiredCapabilities 由所选模型与执行器共同满足。在线推理上下文使用 `transport-bytes-v1`，scripted 夹具使用 `full-json-bytes-v1`。
+`toolSetVersion` 属于各 runtime 文件：resources 使用 `resource-tools-v1`，可信执行器使用 `broker-tools` 或 `sandbox-tools`。`execution.json` 的 requiredCapabilities 由所选模型与执行器共同满足。在线推理上下文使用 `transport-bytes`，scripted 夹具使用 `full-json-bytes-v1`。
 
 原生工具名称可在模型配置的 generation 内选 `"toolNameStyle":"readable-v1"`，例如将 Baize2 的 generation 保持原字段并补入此项。省略或 `hashed-v1` 保留已有哈希别名。readable-v1 由真实工具名的合法字符前缀和摘要组成，最长 59 字符，历史 assistant/tool 配对使用同一映射；工具授权名与参数契约不变。该项属于服务端固定的 ModelProfile，不能放到 Python 节点配置或用户输入中覆盖。
 

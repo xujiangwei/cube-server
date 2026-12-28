@@ -1,6 +1,6 @@
 {
   "contextPolicy": {
-    "budgetVersion": "transport-bytes-v1",
+    "budgetVersion": "transport-bytes",
     "compaction": "extractive-v1",
     "maxInputBytes": 48000,
     "maxSourceChars": 4096,
