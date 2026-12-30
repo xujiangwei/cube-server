@@ -54,6 +54,7 @@ public final class TextToImageServiceTest {
         testQueueRejection();
         testTaskQueueRejection();
         testChannelCreation();
+        testAutomaticChannelCreation();
         testTaskRepliesAndOwnership();
         testConsecutiveReplies();
         testShutdown();
@@ -385,6 +386,60 @@ public final class TextToImageServiceTest {
         }
     }
 
+    private static void testAutomaticChannelCreation() throws Exception {
+        try (Fixture f = new Fixture()) {
+            String code = "client-chosen-image";
+            JSONObject body = new JSONObject().put("channel", code).put("content", "prompt");
+            for (String token : new String[]{"missing", "expired", "unbound"}) {
+                check(Packet.extractCode(f.runTask(AIGCAction.TextToImage, token, new JSONObject(body.toString())))
+                        != AIGCStateCode.Ok.code && f.service.getChannel(code) == null, "invalid owner cannot create a channel");
+            }
+            JSONObject byCode = new JSONObject().put("code", code);
+            check(Packet.extractCode(f.runTask(AIGCAction.GetChannelInfo, "owner", byCode))
+                    == AIGCStateCode.NotFound.code, "channel query before its first use does not create a channel");
+            check(Packet.extractCode(f.runTask(AIGCAction.TextToImage, "owner", body)) == AIGCStateCode.Ok.code,
+                    "first image submission succeeds without an explicit channel request");
+            AIGCChannel channel = f.service.getChannel(code);
+            check(channel != null && code.equals(channel.getCode()) && channel.belongsTo(f.service.tokens.get("owner")),
+                    "image submission stores the exact client code in the common service channel manager");
+            JSONObject info = Packet.extractDataPayload(f.runTask(AIGCAction.GetChannelInfo, "owner", byCode));
+            check(code.equals(info.getString("code")), "channel query returns the supplied code");
+            check(f.service.getOrCreateChannel(f.service.tokens.get("owner"), code, Language.English) == channel,
+                    "other business operations reuse the same channel object");
+            check(f.channels.create(f.service.tokens.get("other"), "other", code, Language.Chinese) == null
+                    && f.service.getChannel(code) == channel, "direct creation cannot overwrite an owned channel");
+
+            String chatCode = "client-chosen-chat";
+            f.dispatch(AIGCAction.Chat, "owner", new JSONObject().put("channel", chatCode).put("content", "Chat first"));
+            AIGCChannel chatChannel = f.service.getChannel(chatCode);
+            check(chatChannel != null, "first plain chat submission creates its exact channel code");
+            check(Packet.extractCode(f.runTask(AIGCAction.TextToImage, "owner",
+                    new JSONObject().put("channel", chatCode).put("content", "Image next"))) == AIGCStateCode.Ok.code
+                    && f.service.getChannel(chatCode) == chatChannel, "image generation reuses a channel first created by chat");
+
+            ExecutorService pool = Executors.newFixedThreadPool(8);
+            try {
+                String concurrentCode = "concurrent-client-code";
+                List<Future<AIGCChannel>> tasks = new ArrayList<>();
+                for (int i = 0; i < 16; i++) {
+                    tasks.add(pool.submit(() -> f.service.getOrCreateChannel(f.service.tokens.get("owner"),
+                            concurrentCode, Language.Chinese)));
+                }
+                AIGCChannel created = tasks.get(0).get();
+                for (Future<AIGCChannel> task : tasks) {
+                    check(task.get() == created, "concurrent first uses reuse one service channel object");
+                }
+            } finally {
+                pool.shutdownNow();
+            }
+            f.channels.onTick(System.currentTimeMillis() + ChannelManager.CHANNEL_TIMEOUT + 1000);
+            check(f.service.getChannel(code) == null, "idle client code expires normally");
+            AIGCChannel recreated = f.service.getOrCreateChannel(f.service.tokens.get("owner"), code, Language.Chinese);
+            check(recreated != channel && f.service.getChannelByToken("owner") == recreated,
+                    "an expired code can be recreated and reindexed");
+        }
+    }
+
     private static void testTaskRepliesAndOwnership() throws Exception {
         try (Fixture f = new Fixture()) {
             f.cellet.mode = "hold";
@@ -397,8 +452,6 @@ public final class TextToImageServiceTest {
                 check(f.runTask(AIGCAction.GetChannelInfo, token, new JSONObject().put("code", "owned"))
                         .data.getInt("code") == code, "query rejects " + token);
             }
-            check(f.runTask(AIGCAction.TextToImage, "owner", new JSONObject().put("channel", "lost").put("content", "p"))
-                    .data.getInt("code") == AIGCStateCode.NotFound.code, "missing channel explicit");
             check(f.runTask(AIGCAction.TextToImage, "owner", new JSONObject().put("channel", "owned").put("content", "p")
                     .put("option", new JSONObject().put("seed", -1))).data.getInt("code") == AIGCStateCode.InvalidParameter.code,
                     "service validates raw options");

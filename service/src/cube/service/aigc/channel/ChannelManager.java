@@ -11,6 +11,7 @@ import cell.util.log.Logger;
 import cube.auth.AuthToken;
 import cube.common.Language;
 import cube.common.entity.AIGCChannel;
+import cube.common.state.AIGCStateCode;
 import cube.service.aigc.AIGCCellet;
 import cube.service.aigc.unit.AIGCTaskExecutor;
 
@@ -26,11 +27,9 @@ import java.util.function.Function;
  * <p>频道（{@link AIGCChannel}）是一次会话的上下文：它承载参与方、语言、处理状态与最近应答记录。
  * 本类集中管理频道的<b>创建、查询、保活与回收</b>，是频道表的唯一持有者。</p>
  *
- * <p><b>凭证索引</b>：除频道码索引外，本类还维护「访问令牌 → 频道码」索引
- * （{@link #channelTokenMap}），使按凭证查询频道从 O(n) 全表扫描降为一次哈希查找。
- * 同一凭证若存在多个频道（历史遗留的频道泄漏行为所致），索引指向最近创建的那个，
- * 即当前实际在用的频道；过期清理时用 {@code remove(key, value)} 双参数形式删除，
- * 避免误删同一凭证下后创建的频道映射。</p>
+ * <p><b>凭证索引</b>：除频道码索引外，本类还维护访问令牌到频道对象的索引
+ * （{@link #channelTokenMap}）。同一凭证下有多个频道时，索引指向最近创建的频道。
+ * 过期时按频道对象删除索引，避免误删用同一码重新创建的频道映射。</p>
  *
  * <p><b>与会话无关的边界</b>：本类不关心频道里跑的是什么任务。中断正在执行的单元元任务
  * 通过 {@link AIGCCellet#interrupt(long)} 发出，单元侧负责回告失败，从而保证调用方
@@ -61,9 +60,9 @@ public class ChannelManager {
     private final ConcurrentHashMap<String, AIGCChannel> channelMap;
 
     /**
-     * 访问令牌 → 频道码 索引。
+     * 访问令牌 → 频道对象索引。
      */
-    private final ConcurrentHashMap<String, String> channelTokenMap;
+    private final ConcurrentHashMap<String, AIGCChannel> channelTokenMap;
 
     /**
      * 用于中断频道上正在执行的单元元任务。
@@ -118,8 +117,8 @@ public class ChannelManager {
             return null;
         }
         // 走凭证索引，避免对 channelMap 做全表扫描（上限 10000 时是热路径成本）
-        String channelCode = this.channelTokenMap.get(tokenCode);
-        return (null != channelCode) ? this.channelMap.get(channelCode) : null;
+        AIGCChannel channel = this.channelTokenMap.get(tokenCode);
+        return channel != null && this.channelMap.get(channel.getCode()) == channel ? channel : null;
     }
 
     /**
@@ -136,9 +135,7 @@ public class ChannelManager {
         }
 
         if (createIfAbsent) {
-            channel = new AIGCChannel(authToken, "User-" + authToken.getContactId());
-            this.index(channel);
-            return channel;
+            return this.createRandom(authToken, "User-" + authToken.getContactId(), Language.Chinese);
         }
 
         return null;
@@ -169,7 +166,7 @@ public class ChannelManager {
      * @param participant 参与方名称。
      * @param channelCode 频道码。
      * @param language    语言。
-     * @return 令牌无效时返回 {@code null}。
+     * @return 令牌无效或指定频道属于其他用户时返回 {@code null}。
      */
     public AIGCChannel create(String token, String participant, String channelCode, Language language) {
         AuthToken authToken = this.tokenResolver.apply(token);
@@ -187,13 +184,75 @@ public class ChannelManager {
      * @param participant 参与方名称。
      * @param channelCode 频道码。
      * @param language    语言。
-     * @return 返回新创建的频道。
+     * @return 返回新建或已有的同一用户频道。属于其他用户时返回 {@code null}。
      */
     public AIGCChannel create(AuthToken authToken, String participant, String channelCode, Language language) {
-        // 频道码为键，ConcurrentHashMap 不接受 null 键：为空时代生成随机码
-        String code = (null == channelCode || channelCode.isEmpty()) ? Utils.randomString(16) : channelCode;
-        AIGCChannel channel = new AIGCChannel(authToken, participant, code, language);
-        this.index(channel);
+        if (channelCode == null || channelCode.isEmpty()) {
+            return this.createRandom(authToken, participant, language);
+        }
+        AIGCChannel created = new AIGCChannel(authToken, participant, channelCode, language);
+        AIGCChannel channel = this.index(created);
+        return channel == created || channel.belongsTo(authToken) ? channel : null;
+    }
+
+    /** 业务请求可用客户端提供的频道码创建频道，并复用同一用户的已有频道。 */
+    public AIGCChannel getOrCreate(AuthToken caller, String channelCode, Language language) {
+        if (caller == null || caller.getExpiry() <= System.currentTimeMillis()) {
+            throw new ChannelAccessException(AIGCStateCode.NoToken);
+        }
+        try {
+            if (caller.getDomain() == null || caller.getContactId() <= 0) {
+                throw new ChannelAccessException(AIGCStateCode.InconsistentToken);
+            }
+        } catch (NullPointerException unboundContact) {
+            throw new ChannelAccessException(AIGCStateCode.InconsistentToken);
+        }
+        if (channelCode == null || channelCode.trim().isEmpty()) {
+            throw new ChannelAccessException(AIGCStateCode.InvalidParameter);
+        }
+        while (true) {
+            AIGCChannel channel = this.channelMap.get(channelCode);
+            if (channel == null) {
+                channel = this.createForRequest(caller, channelCode, language);
+            }
+            synchronized (channel) {
+                if (this.channelMap.get(channelCode) != channel) {
+                    continue;
+                }
+                if (!channel.belongsTo(caller)) {
+                    throw new ChannelAccessException(AIGCStateCode.InconsistentToken);
+                }
+                channel.setActiveTimestamp(System.currentTimeMillis());
+                return channel;
+            }
+        }
+    }
+
+    private synchronized AIGCChannel createForRequest(AuthToken caller, String channelCode, Language language) {
+        AIGCChannel channel = this.channelMap.get(channelCode);
+        if (channel != null) {
+            return channel;
+        }
+        if (this.channelMap.size() >= MAX_CHANNEL) {
+            throw new ChannelAccessException(AIGCStateCode.Busy);
+        }
+        return this.index(new AIGCChannel(caller, "User-" + channelCode, channelCode, language));
+    }
+
+    public static final class ChannelAccessException extends RuntimeException {
+        public final AIGCStateCode state;
+
+        private ChannelAccessException(AIGCStateCode state) {
+            super(state.name());
+            this.state = state;
+        }
+    }
+
+    private AIGCChannel createRandom(AuthToken authToken, String participant, Language language) {
+        AIGCChannel channel;
+        do {
+            channel = new AIGCChannel(authToken, participant, Utils.randomString(16), language);
+        } while (this.index(channel) != channel);
         return channel;
     }
 
@@ -232,9 +291,7 @@ public class ChannelManager {
 
         AuthToken authToken = this.tokenResolver.apply(token);
 
-        AIGCChannel channel = new AIGCChannel(authToken, participant);
-        this.index(channel);
-        return channel;
+        return this.createRandom(authToken, participant, Language.Chinese);
     }
 
     /**
@@ -297,13 +354,12 @@ public class ChannelManager {
                     // 重置状态
                     channel.setProcessing(false);
                 }
-                if (now - channel.getActiveTimestamp() >= CHANNEL_TIMEOUT) {
-                    iter.remove();
-
+                if (now - channel.getActiveTimestamp() >= CHANNEL_TIMEOUT
+                        && this.channelMap.remove(channel.getCode(), channel)) {
                     // 同步清理凭证索引。仅当索引仍指向本频道时才删除，
                     // 避免误删同一凭证下后创建的频道映射。
                     if (null != channel.getAuthToken()) {
-                        this.channelTokenMap.remove(channel.getAuthToken().getCode(), channel.getCode());
+                        this.channelTokenMap.remove(channel.getAuthToken().getCode(), channel);
                     }
                 }
             }
@@ -318,16 +374,20 @@ public class ChannelManager {
     }
 
     /**
-     * 登记频道并维护「访问令牌 → 频道码」索引。
+     * 登记频道并维护访问令牌索引。
      *
      * @param channel 频道。
      */
-    private void index(AIGCChannel channel) {
-        this.channelMap.put(channel.getCode(), channel);
+    private AIGCChannel index(AIGCChannel channel) {
+        AIGCChannel previous = this.channelMap.putIfAbsent(channel.getCode(), channel);
+        if (previous != null) {
+            return previous;
+        }
         // 令牌码同为哈希键，null / 空串一律跳过索引（频道本身仍可按码访问）
         if (null != channel.getAuthToken() && null != channel.getAuthToken().getCode()) {
-            this.channelTokenMap.put(channel.getAuthToken().getCode(), channel.getCode());
+            this.channelTokenMap.put(channel.getAuthToken().getCode(), channel);
         }
+        return channel;
     }
 
     /**

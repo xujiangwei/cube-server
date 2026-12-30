@@ -16,6 +16,7 @@ import cube.aigc.Consts;
 import cube.aigc.ModelConfig;
 import cube.aigc.listener.GenerateTextListener;
 import cube.aigc.usage.UsageContext;
+import cube.auth.AuthToken;
 import cube.benchmark.ResponseTime;
 import cube.common.Language;
 import cube.common.Packet;
@@ -27,6 +28,7 @@ import cube.common.state.AIGCStateCode;
 import cube.service.ServiceTask;
 import cube.service.aigc.AIGCCellet;
 import cube.service.aigc.AIGCService;
+import cube.service.aigc.channel.ChannelManager.ChannelAccessException;
 import cube.service.aigc.knowledge.KnowledgeBase;
 import cube.service.aigc.knowledge.KnowledgeFramework;
 import cube.service.aigc.listener.KnowledgeQAListener;
@@ -105,9 +107,11 @@ public class ChatTask extends ServiceTask {
 
         AIGCService service = ((AIGCCellet) this.cellet).getService();
 
+        AuthToken caller;
         UsageContext accounting;
         try {
-            accounting = UsageContext.visitor(service.getToken(token), "AIGC", Long.toString(packet.sn));
+            caller = service.getToken(token);
+            accounting = UsageContext.visitor(caller, "AIGC", Long.toString(packet.sn));
         } catch (RuntimeException invalid) {
             cellet.speak(talkContext, makeResponse(dialect, packet, AIGCStateCode.InconsistentToken.code, new JSONObject()));
             markResponseTime();
@@ -116,20 +120,14 @@ public class ChatTask extends ServiceTask {
         this.deferMonitoring(false);
         boolean success = false;
 
-        // 检查频道
-        AIGCChannel channel = service.getChannel(channelCode);
-        if (channel != null && !channel.belongsTo(service.getToken(token))) {
+        try {
+            boolean english = TextUtils.isTextMainlyInEnglish(content);
+            service.getOrCreateChannel(caller, channelCode, english ? Language.English : Language.Chinese);
+        } catch (ChannelAccessException denied) {
             cellet.speak(talkContext, makeResponse(dialect, packet,
-                    AIGCStateCode.InconsistentToken.code, new JSONObject()));
+                    denied.state.code, new JSONObject()));
             markResponseTime();
             return;
-        }
-        if (null == channel) {
-            // 创建指定的频道
-            Logger.i(this.getClass(), "#run - Create new channel for token: " + token);
-            boolean english = TextUtils.isTextMainlyInEnglish(content);
-            channel = service.createChannel(token, "User-" + channelCode, channelCode,
-                    english ? Language.English : Language.Chinese);
         }
 
         // 根据工作模式进行调用

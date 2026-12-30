@@ -12,7 +12,9 @@ import cell.core.talk.TalkContext;
 import cell.core.talk.dialect.ActionDialect;
 import cell.util.log.Logger;
 import cube.aigc.usage.UsageContext;
+import cube.auth.AuthToken;
 import cube.benchmark.ResponseTime;
+import cube.common.Language;
 import cube.common.Packet;
 import cube.common.entity.AIGCChannel;
 import cube.common.entity.KnowledgeQAProgress;
@@ -21,6 +23,7 @@ import cube.common.state.AIGCStateCode;
 import cube.service.ServiceTask;
 import cube.service.aigc.AIGCCellet;
 import cube.service.aigc.AIGCService;
+import cube.service.aigc.channel.ChannelManager.ChannelAccessException;
 import cube.service.aigc.knowledge.KnowledgeBase;
 import cube.service.aigc.knowledge.KnowledgeFramework;
 import cube.service.aigc.listener.KnowledgeQAListener;
@@ -65,18 +68,15 @@ public class PerformKnowledgeQATask extends ServiceTask {
                     ? packet.data.getString("baseName") : KnowledgeFramework.DefaultName;
 
             AIGCService service = ((AIGCCellet) this.cellet).getService();
-            UsageContext accounting = UsageContext.visitor(service.getToken(tokenCode), "Knowledge", Long.toString(packet.sn));
-
-            AIGCChannel channel = service.getChannel(channelCode);
-            if (null == channel) {
-                channel = service.requestChannel(tokenCode, "Unknown");
-                if (null == channel) {
-                    // 申请频道失败
-                    this.cellet.speak(this.talkContext,
-                            this.makeResponse(dialect, packet, AIGCStateCode.InconsistentToken.code, new JSONObject()));
-                    markResponseTime();
-                    return;
-                }
+            AuthToken caller = service.getToken(tokenCode);
+            UsageContext accounting;
+            try {
+                accounting = UsageContext.visitor(caller, "Knowledge", Long.toString(packet.sn));
+            } catch (IllegalArgumentException invalidToken) {
+                this.cellet.speak(this.talkContext,
+                        this.makeResponse(dialect, packet, AIGCStateCode.NoToken.code, new JSONObject()));
+                markResponseTime();
+                return;
             }
 
             // TODO 从 category 关键词匹配知识库
@@ -90,6 +90,7 @@ public class PerformKnowledgeQATask extends ServiceTask {
             }
 
             // 执行知识库问答
+            AIGCChannel channel = service.getOrCreateChannel(caller, channelCode, Language.Chinese);
             KnowledgeQAProgress progress = null;
             if (sync) {
                 progress = base.performKnowledgeQA(accounting, channel, query, topK);
@@ -117,6 +118,10 @@ public class PerformKnowledgeQATask extends ServiceTask {
                         this.makeResponse(dialect, packet, AIGCStateCode.Failure.code, packet.data));
                 markResponseTime();
             }
+        } catch (ChannelAccessException denied) {
+            this.cellet.speak(this.talkContext,
+                    this.makeResponse(dialect, packet, denied.state.code, new JSONObject()));
+            markResponseTime();
         } catch (Exception e) {
             Logger.e(this.getClass(), "#run", e);
             this.cellet.speak(this.talkContext,

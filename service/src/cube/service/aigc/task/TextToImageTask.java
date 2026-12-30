@@ -5,8 +5,9 @@ import cell.core.talk.Primitive;
 import cell.core.talk.TalkContext;
 import cell.core.talk.dialect.ActionDialect;
 import cube.aigc.usage.UsageContext;
-import cube.benchmark.ResponseTime;
 import cube.auth.AuthToken;
+import cube.benchmark.ResponseTime;
+import cube.common.Language;
 import cube.common.Packet;
 import cube.common.entity.AIGCChannel;
 import cube.common.entity.GeneratingRecord;
@@ -15,6 +16,7 @@ import cube.common.state.AIGCStateCode;
 import cube.service.ServiceTask;
 import cube.service.aigc.AIGCCellet;
 import cube.service.aigc.AIGCService;
+import cube.service.aigc.channel.ChannelManager.ChannelAccessException;
 import cube.service.aigc.listener.TextToImageListener;
 import org.json.JSONObject;
 
@@ -65,13 +67,11 @@ public class TextToImageTask extends ServiceTask {
             reply(dialect, packet, AIGCStateCode.InvalidParameter, new JSONObject());
             return;
         }
-        AIGCChannel channel = service.getChannel(channelCode);
-        if (channel == null) {
-            reply(dialect, packet, AIGCStateCode.NotFound, new JSONObject());
-            return;
-        }
-        if (!channel.belongsTo(authToken)) {
-            reply(dialect, packet, AIGCStateCode.InconsistentToken, new JSONObject());
+        AIGCChannel channel;
+        try {
+            channel = service.getOrCreateChannel(authToken, channelCode, Language.Chinese);
+        } catch (ChannelAccessException denied) {
+            reply(dialect, packet, denied.state, new JSONObject());
             return;
         }
         AIGCStateCode state;

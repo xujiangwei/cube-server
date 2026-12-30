@@ -69,13 +69,13 @@ public final class TextToImageHttpTest {
             check(f.select(submit) == image.director, "new image node cannot move existing channel");
             check(f.select(CapabilityRoutingTest.action(AIGCAction.GetChannelInfo, new JSONObject().put("code", code)))
                     == image.director, "poll pinned to original service");
-            try {
-                f.select(CapabilityRoutingTest.action(AIGCAction.TextToImage,
-                        new JSONObject().put("channel", "unknown").put("content", "p")));
-                throw new AssertionError("missing owner routed");
-            } catch (CapabilityUnavailableException expected) {
-                check(expected.stateCode == AIGCStateCode.NotFound, "unknown image channel preserves NotFound");
-            }
+            ActionDialect firstImage = CapabilityRoutingTest.action(AIGCAction.TextToImage,
+                    new JSONObject().put("channel", "client-image-channel").put("content", "p"));
+            check(f.select(firstImage) != text.director && f.performer.syncTransmit("AIGC", firstImage) != null,
+                    "first image request routes its supplied channel code to an image service");
+            check(f.select(CapabilityRoutingTest.action(AIGCAction.GetChannelInfo,
+                    new JSONObject().put("code", "client-image-channel"))) == f.select(firstImage),
+                    "channel query follows the first image request's service");
             f.performer.getCapabilityRouter().disconnected(image.speaker);
             try {
                 f.select(submit);
@@ -148,8 +148,9 @@ public final class TextToImageHttpTest {
             }
             error(chat, new JSONObject(body.toString()).put("option", new JSONObject().put("seed", "42")).toString(),
                     400, AIGCStateCode.InvalidParameter);
+            error(chat, new JSONObject().put("channel", " ").put("content", "p").toString(),
+                    400, AIGCStateCode.InvalidParameter);
             for (String endpoint : new String[]{dedicated, chat}) {
-                error(endpoint, body.put("channel", "NoOwner").toString(), 404, AIGCStateCode.NotFound);
                 error(endpoint, body.put("channel", "Unavailable").toString(), 503, AIGCStateCode.UnitNoReady);
                 for (AIGCStateCode code : new AIGCStateCode[]{AIGCStateCode.InvalidParameter, AIGCStateCode.NoToken,
                         AIGCStateCode.InconsistentToken, AIGCStateCode.NotFound, AIGCStateCode.Busy,
@@ -317,7 +318,6 @@ public final class TextToImageHttpTest {
             requests.add(packet);
             last.set(packet);
             String channel = packet.data.getString("channel");
-            if (channel.equals("NoOwner")) throw new CapabilityUnavailableException(AIGCStateCode.NotFound, "Channel missing");
             if (channel.equals("Unavailable")) throw new CapabilityUnavailableException("Unit not ready");
             if (channel.equals("NoSend")) return false;
             if (channel.equals("Success")) complete(packet, 0, new JSONObject().put("sn", packet.sn).put("result", completedRecord()));

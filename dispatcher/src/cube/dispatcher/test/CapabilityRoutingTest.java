@@ -6,6 +6,7 @@ import cell.core.talk.TalkContext;
 import cell.core.talk.dialect.ActionDialect;
 import cube.common.Packet;
 import cube.common.action.AIGCAction;
+import cube.common.state.AIGCStateCode;
 import cube.dispatcher.Director;
 import cube.dispatcher.Performer;
 import cube.dispatcher.Scope;
@@ -104,7 +105,6 @@ public final class CapabilityRoutingTest {
             check(f.select(action(AIGCAction.KeepAliveChannel, new JSONObject().put("code", channel))) == b.director, "channel keepalive pinned");
             check(f.select(action(AIGCAction.StopChannel, new JSONObject().put("code", channel))) == b.director, "channel stop pinned");
             unavailable(() -> f.select(action(AIGCAction.Chat, new JSONObject().put("channel", channel).put("unit", "Other"))));
-            unavailable(() -> f.select(action(AIGCAction.Chat, new JSONObject().put("channel", "lost-channel"))));
             check(f.select(completion("one", false, false)) == b.director, "Completion model mapping selects B");
             f.performer.tryTransmit("AIGC", completion("cancel-owner", false, false));
             Node c = f.add("second-baize", unit("Baize", "Conversational", true, true));
@@ -206,8 +206,71 @@ public final class CapabilityRoutingTest {
             check(new Packet(cellet.response).data.getJSONObject("payload").getJSONObject("error").getInt("status") == 400,
                     "malformed Completion receives an error instead of hanging");
         }
+        testAutomaticChannelRouting();
         testLateResponse();
         System.out.println("CapabilityRoutingTest: " + assertions + " assertions passed");
+    }
+
+    private static void testAutomaticChannelRouting() throws Exception {
+        try (Fixture f = new Fixture()) {
+            JSONObject text = unit("Baize", "Conversational", true, true);
+            JSONObject image = unit("GeneratingImage", "TextToImage", false, false);
+            JSONObject multimodal = unit("OmniGround", "Multimodal", false, false);
+            Node firstNode = f.add("first", text, image, multimodal);
+            Node secondNode = f.add("second", text, image, multimodal);
+            until(() -> f.performer.getCapabilityRouter().candidates().size() == 2);
+            String channel = "client-session-42";
+            for (AIGCAction control : new AIGCAction[]{AIGCAction.GetChannelInfo, AIGCAction.KeepAliveChannel,
+                    AIGCAction.StopChannel}) {
+                try {
+                    f.select(action(control, new JSONObject().put("code", channel)));
+                    throw new AssertionError("control routed an uncreated channel");
+                } catch (CapabilityUnavailableException expected) {
+                    check(expected.stateCode == AIGCStateCode.NotFound, "control does not create a route");
+                }
+            }
+
+            ExecutorService pool = Executors.newFixedThreadPool(8);
+            Director owner;
+            try {
+                List<Future<Director>> firstUses = new ArrayList<>();
+                for (int i = 0; i < 16; i++) {
+                    AIGCAction operation = i % 2 == 0 ? AIGCAction.Chat : AIGCAction.TextToImage;
+                    firstUses.add(pool.submit(() -> f.select(action(operation,
+                            new JSONObject().put("channel", channel)))));
+                }
+                owner = firstUses.get(0).get();
+                for (Future<Director> firstUse : firstUses) {
+                    check(firstUse.get() == owner, "concurrent first uses share one service");
+                }
+            } finally {
+                pool.shutdownNow();
+            }
+
+            JSONObject data = new JSONObject().put("channel", channel).put("input", new JSONObject().put("unit", "OmniGround"));
+            for (AIGCAction operation : new AIGCAction[]{AIGCAction.Chat, AIGCAction.TextToImage, AIGCAction.Multimodal,
+                    AIGCAction.PerformKnowledgeQA, AIGCAction.GetKnowledgeQAProgress, AIGCAction.GetChannelInfo,
+                    AIGCAction.KeepAliveChannel, AIGCAction.StopChannel}) {
+                ActionDialect request = action(operation, data);
+                check(f.select(request) == owner && f.performer.syncTransmit("AIGC", request) != null,
+                        operation + " sends a business request to the same service");
+            }
+
+            String noCapability = "unroutable-session";
+            unavailable(() -> f.select(action(AIGCAction.Chat, new JSONObject().put("channel", noCapability)
+                    .put("unit", "unknown-capability"))));
+            unavailable(() -> f.select(action(AIGCAction.GetChannelInfo, new JSONObject().put("code", noCapability))));
+
+            String deniedCode = "denied-first-use";
+            ActionDialect denied = action(AIGCAction.Chat, new JSONObject().put("channel", deniedCode));
+            Director deniedOwner = f.select(denied);
+            Speakable deniedSource = (deniedOwner == firstNode.director ? firstNode : secondNode).speaker;
+            f.performer.getCapabilityRouter().sent(deniedOwner, deniedSource, denied);
+            f.performer.getCapabilityRouter().response(deniedSource, new Packet(new Packet(denied).sn,
+                    AIGCAction.Chat.name, new JSONObject().put("code", AIGCStateCode.NoToken.code)
+                    .put("data", new JSONObject())).toDialect());
+            unavailable(() -> f.select(action(AIGCAction.GetChannelInfo, new JSONObject().put("code", deniedCode))));
+        }
     }
 
     static void testLateResponse() throws Exception {

@@ -18,7 +18,9 @@ import cube.aigc.completion.CompletionRequest;
 import cube.common.Packet;
 import cube.common.action.AIGCAction;
 import cube.common.entity.AICapability;
+import cube.common.entity.MultimodalInput;
 import cube.common.entity.SpecializedDetectionInput;
+import cube.common.state.AIGCStateCode;
 import cube.dispatcher.Director;
 import cube.dispatcher.Performer;
 import org.json.JSONArray;
@@ -42,6 +44,7 @@ public final class CapabilityRouter {
      * 快照刷新间隔、查询失败重试间隔、快照有效期与通道空闲回收时间，单位毫秒。
      */
     private static final long REFRESH = 30000, RETRY = 10000, TTL = 90000, CHANNEL_TTL = 30 * 60 * 1000;
+    private static final int CHANNEL_LIMIT = 10000;
 
     /**
      * 端点传输器，用于向服务端点发送能力查询。
@@ -67,6 +70,9 @@ public final class CapabilityRouter {
      * 已发出但未响应的通道申请，键为请求序号。
      */
     private final Map<Long, PendingChannel> pendingChannels = new HashMap<>();
+
+    /** 等待业务响应确认的首次频道请求。 */
+    private final Map<Long, PendingChannelUse> pendingChannelUses = new HashMap<>();
 
     /**
      * 已发出但未结束的完成请求，键为请求标识。
@@ -135,6 +141,7 @@ public final class CapabilityRouter {
         cursors.clear();
         channels.clear();
         pendingChannels.clear();
+        pendingChannelUses.clear();
         completions.clear();
         detectionStreams.clear();
         detectionPending.clear();
@@ -183,6 +190,7 @@ public final class CapabilityRouter {
         }
         completions.entrySet().removeIf(e -> e.getValue().source == source);
         pendingChannels.entrySet().removeIf(e -> e.getValue().owner.source == source);
+        pendingChannelUses.entrySet().removeIf(e -> e.getValue().owner.source == source);
         detectionStreams.entrySet().removeIf(e -> e.getValue().source == source);
         detectionPending.entrySet().removeIf(e -> e.getValue().owner.source == source);
     }
@@ -213,6 +221,7 @@ public final class CapabilityRouter {
             schedule(director, state, now);
         }
         channels.entrySet().removeIf(e -> now - e.getValue().touched > CHANNEL_TTL);
+        pendingChannelUses.values().removeIf(use -> channels.get(use.code) != use.owner);
         completions.entrySet().removeIf(e -> now - e.getValue().touched > 60 * 60 * 1000);
         pendingChannels.entrySet().removeIf(e -> now - e.getValue().owner.touched > TTL);
         detectionStreams.entrySet().removeIf(e -> !e.getValue().live());
@@ -345,7 +354,8 @@ public final class CapabilityRouter {
      */
     public synchronized Director select(ActionDialect dialect) {
         String action = dialect.getName();
-        JSONObject data = new Packet(dialect).data;
+        Packet packet = new Packet(dialect);
+        JSONObject data = packet.data;
         if (AIGCAction.SpecializedDetection.name.equals(action)) {
             return selectDetection(new SpecializedDetectionInput(data.getJSONObject("input")));
         }
@@ -355,14 +365,13 @@ public final class CapabilityRouter {
         if (dialect.containsParam("moduleName")) {
             return selectModule(dialect, action);
         }
-        String channel = data.optString("channel", data.optString("code", ""));
-        boolean chat = AIGCAction.Chat.name.equals(action);
-        boolean textToImage = AIGCAction.TextToImage.name.equals(action);
+        ChannelRequest channel = ChannelRequest.parse(action, data);
+        if (channel != null) {
+            return selectChannel(channel, packet.sn);
+        }
         boolean requestChannel = AIGCAction.RequestChannel.name.equals(action);
         String audioSubtask = audioSubtask(action);
         boolean completion = AIGCAction.ChatCompletion.name.equals(action);
-        boolean channelControl = AIGCAction.GetChannelInfo.name.equals(action)
-                || AIGCAction.KeepAliveChannel.name.equals(action) || AIGCAction.StopChannel.name.equals(action);
         if (AIGCAction.CancelChatCompletion.name.equals(action)) {
             Owner owner = completions.get(data.optString("requestId"));
             if (owner == null || !owner.live()) {
@@ -370,10 +379,10 @@ public final class CapabilityRouter {
             }
             return owner.director;
         }
-        if (!requestChannel && audioSubtask == null && !completion && !chat && !textToImage && !channelControl) {
+        if (!requestChannel && audioSubtask == null && !completion) {
             return null;
         }
-        String unit = data.optString("unit", textToImage ? ModelConfig.GENERATING_IMAGE_UNIT : ModelConfig.BAIZE_UNIT);
+        String unit = data.optString("unit", ModelConfig.BAIZE_UNIT);
         JSONObject request = completion ? data.optJSONObject("request") : null;
         if (completion) {
             if (request == null) {
@@ -385,27 +394,50 @@ public final class CapabilityRouter {
                 throw CompletionError.invalid("Invalid structured request", null);
             }
         }
-        boolean plainChat = chat && Consts.PATTERN_CHAT.equalsIgnoreCase(data.optString("pattern", Consts.PATTERN_CHAT));
         String key = audioSubtask != null ? "subtask:" + audioSubtask : completion ? completionKey(request)
                 : "unit:" + unit.toLowerCase(Locale.ROOT);
-        Owner owner = channels.get(channel);
-        if (chat || textToImage || channelControl) {
-            if (owner == null && (textToImage || channelControl)) {
-                throw new CapabilityUnavailableException(cube.common.state.AIGCStateCode.NotFound,
-                        "Channel not found; request a new channel");
-            }
-            if (owner == null || !owner.live()) {
+        return selectAvailable(key, unit, request, audioSubtask);
+    }
+
+    private Director selectChannel(ChannelRequest request, long sn) {
+        if (request.code.trim().isEmpty() && request.create) {
+            // 交由业务请求参数校验，空值不能占用频道路由。
+            return null;
+        }
+        Owner owner = channels.get(request.code);
+        if (owner != null) {
+            if (!owner.live()) {
                 throw unavailable("Channel owner unavailable; request a new channel");
             }
-            if ((plainChat || textToImage) && !matches(owner.director, unit, null, null)) {
-                throw unavailable("Channel unit unavailable: " + unit);
+            if (request.unit != null && !matches(owner.director, request.unit, null, null)) {
+                throw unavailable("Channel unit unavailable: " + request.unit);
             }
             owner.touched = System.currentTimeMillis();
             return owner.director;
         }
+        if (!request.create) {
+            if (request.fallback) {
+                return null;
+            }
+            throw new CapabilityUnavailableException(AIGCStateCode.NotFound, "Channel not found; request a new channel");
+        }
+        if (channels.size() + pendingChannels.size() >= CHANNEL_LIMIT) {
+            throw unavailable("Channel routing limit reached");
+        }
+        String key = request.unit == null ? "channel" : "unit:" + request.unit.toLowerCase(Locale.ROOT);
+        Director director = selectAvailable(key, request.unit, null, null);
+        // 在路由锁内绑定首次请求，避免对同一频道的并发请求被送到不同 Service。
+        owner = new Owner(director, states.get(director), sn);
+        owner.channelOpening = true;
+        channels.put(request.code, owner);
+        return director;
+    }
+
+    private Director selectAvailable(String key, String unit, JSONObject request, String audioSubtask) {
         List<Director> eligible = new ArrayList<>();
         for (Director director : candidates()) {
-            if (matches(director, unit, request, audioSubtask)) {
+            if ((unit == null && request == null && audioSubtask == null)
+                    || matches(director, unit, request, audioSubtask)) {
                 eligible.add(director);
             }
         }
@@ -718,24 +750,31 @@ public final class CapabilityRouter {
         boolean channel = AIGCAction.RequestChannel.name.equals(request.getName());
         boolean completion = AIGCAction.ChatCompletion.name.equals(request.getName());
         String audioSubtask = audioSubtask(request.getName());
-        boolean chat = AIGCAction.Chat.name.equals(request.getName());
-        boolean textToImage = AIGCAction.TextToImage.name.equals(request.getName());
-        boolean channelControl = AIGCAction.GetChannelInfo.name.equals(request.getName())
-                || AIGCAction.KeepAliveChannel.name.equals(request.getName()) || AIGCAction.StopChannel.name.equals(request.getName());
-        if (!channel && !completion && audioSubtask == null && !chat && !textToImage && !channelControl) {
-            return;
-        }
-        Packet packet = new Packet(request);
-        String unit = packet.data.optString("unit", textToImage ? ModelConfig.GENERATING_IMAGE_UNIT : ModelConfig.BAIZE_UNIT);
-        if (chat || textToImage || channelControl) {
-            Owner owner = channels.get(packet.data.optString("channel", packet.data.optString("code", "")));
-            boolean plainChat = chat && Consts.PATTERN_CHAT.equalsIgnoreCase(packet.data.optString("pattern", Consts.PATTERN_CHAT));
+        ChannelRequest channelRequest = ChannelRequest.parse(request.getName(), request.getParamAsJson("data"));
+        if (channelRequest != null) {
+            Owner owner = channels.get(channelRequest.code);
+            if (owner == null && (channelRequest.fallback
+                    || (channelRequest.create && channelRequest.code.trim().isEmpty()))) {
+                return;
+            }
             if (owner == null || !owner.live() || owner.director != director || owner.source != source
-                    || ((plainChat || textToImage) && !matches(director, unit, null, null))) {
+                    || (channelRequest.unit != null && !matches(director, channelRequest.unit, null, null))) {
                 throw unavailable("Channel owner or unit changed before sending");
+            }
+            if (channelRequest.create && owner.channelOpening) {
+                long sn = request.getParamAsLong("sn");
+                if (pendingChannelUses.putIfAbsent(sn, new PendingChannelUse(channelRequest.code, request.getName(), owner))
+                        == null) {
+                    owner.channelAttempts++;
+                }
             }
             return;
         }
+        if (!channel && !completion && audioSubtask == null) {
+            return;
+        }
+        Packet packet = new Packet(request);
+        String unit = packet.data.optString("unit", ModelConfig.BAIZE_UNIT);
         State state = states.get(director);
         if (state == null || state.source != source || !matches(director, unit,
                 completion ? packet.data.getJSONObject("request") : null, audioSubtask)) {
@@ -745,7 +784,7 @@ public final class CapabilityRouter {
             return;
         }
         if (channel) {
-            if (channels.size() + pendingChannels.size() >= 10000) {
+            if (channels.size() + pendingChannels.size() >= CHANNEL_LIMIT) {
                 throw unavailable("Channel routing limit reached");
             }
             pendingChannels.put(packet.sn, new PendingChannel(new Owner(director, state, packet.sn)));
@@ -776,6 +815,12 @@ public final class CapabilityRouter {
             detectionPending.remove(sn);
         }
         pendingChannels.remove(sn);
+        PendingChannelUse firstUse = pendingChannelUses.remove(sn);
+        if (firstUse != null) {
+            firstUse.owner.channelAttempts--;
+            // 传输失败或超时可能发生在 Service 创建频道之后，保留同一归属供重试。
+            firstUse.owner.channelOpening = false;
+        }
         if (AIGCAction.ChatCompletion.name.equals(request.getName())) {
             String id = new Packet(request).data.getString("requestId");
             Owner owner = completions.get(id);
@@ -795,6 +840,25 @@ public final class CapabilityRouter {
      * @param response 响应方言
      */
     public synchronized void response(Speakable source, ActionDialect response) {
+        if (!pendingChannelUses.isEmpty() && response.containsParam("sn")) {
+            long sn = response.getParamAsLong("sn");
+            PendingChannelUse use = pendingChannelUses.get(sn);
+            if (use != null && use.owner.source == source && use.action.equals(response.getName())) {
+                int code = AIGCStateCode.DataStructureError.code;
+                try {
+                    code = Packet.extractCode(new Packet(response));
+                } catch (RuntimeException invalidResponse) {
+                    // 业务应答格式仍由原调用链处理，无法确认是否创建时保留路由。
+                }
+                pendingChannelUses.remove(sn);
+                use.owner.channelAttempts--;
+                if (code != AIGCStateCode.NoToken.code && code != AIGCStateCode.InconsistentToken.code) {
+                    use.owner.channelOpening = false;
+                } else if (use.owner.channelOpening && use.owner.channelAttempts == 0) {
+                    channels.remove(use.code, use.owner);
+                }
+            }
+        }
         if (AIGCAction.SpecializedDetection.name.equals(response.getName())) {
             Packet packet = new Packet(response);
             DetectionPending pending = detectionPending.get(packet.sn);
@@ -844,7 +908,53 @@ public final class CapabilityRouter {
         }
         pendingChannels.remove(packet.sn);
         if (Packet.extractCode(packet) == 0 && pending.owner.live()) {
-            channels.put(Packet.extractDataPayload(packet).getString("code"), pending.owner);
+            channels.putIfAbsent(Packet.extractDataPayload(packet).getString("code"), pending.owner);
+        }
+    }
+
+    /** 归纳频道操作的选路要求。只有提交业务的操作可以首次绑定频道。 */
+    private static final class ChannelRequest {
+        final String code;
+        final String unit;
+        final boolean create;
+        final boolean fallback;
+
+        private ChannelRequest(String code, String unit, boolean create, boolean fallback) {
+            this.code = code;
+            this.unit = unit;
+            this.create = create;
+            this.fallback = fallback;
+        }
+
+        static ChannelRequest parse(String action, JSONObject data) {
+            if (data == null) {
+                return null;
+            }
+            String code = data.optString("channel", data.optString("code", ""));
+            if (AIGCAction.Chat.name.equals(action)) {
+                boolean plainChat = Consts.PATTERN_CHAT.equalsIgnoreCase(data.optString("pattern", Consts.PATTERN_CHAT));
+                return new ChannelRequest(code, plainChat ? data.optString("unit", ModelConfig.BAIZE_UNIT) : null,
+                        true, false);
+            }
+            if (AIGCAction.TextToImage.name.equals(action)) {
+                return new ChannelRequest(code, data.optString("unit", ModelConfig.GENERATING_IMAGE_UNIT), true, false);
+            }
+            if (AIGCAction.Multimodal.name.equals(action)) {
+                MultimodalInput input = new MultimodalInput(data.getJSONObject("input"));
+                return input.isStreamControl() ? new ChannelRequest(code, null, false, true)
+                        : new ChannelRequest(code, input.unit, true, false);
+            }
+            if (AIGCAction.PerformKnowledgeQA.name.equals(action)) {
+                return new ChannelRequest(code, null, true, false);
+            }
+            if (AIGCAction.GetChannelInfo.name.equals(action) || AIGCAction.KeepAliveChannel.name.equals(action)
+                    || AIGCAction.StopChannel.name.equals(action)) {
+                return new ChannelRequest(code, null, false, false);
+            }
+            if (AIGCAction.GetKnowledgeQAProgress.name.equals(action) || AIGCAction.QueryMultimodal.name.equals(action)) {
+                return new ChannelRequest(code, null, false, true);
+            }
+            return null;
         }
     }
 
@@ -918,6 +1028,9 @@ public final class CapabilityRouter {
          * 检测会话是否已进入终止状态。
          */
         boolean detectionTerminal;
+        /** 首次使用尚待 Service 应答，以及正在使用该绑定的请求数。 */
+        boolean channelOpening;
+        int channelAttempts;
         /**
          * 所属端点。
          */
@@ -986,6 +1099,18 @@ public final class CapabilityRouter {
          * @param owner 申请方的端点归属
          */
         PendingChannel(Owner owner) {
+            this.owner = owner;
+        }
+    }
+
+    private static final class PendingChannelUse {
+        final String code;
+        final String action;
+        final Owner owner;
+
+        PendingChannelUse(String code, String action, Owner owner) {
+            this.code = code;
+            this.action = action;
             this.owner = owner;
         }
     }

@@ -64,6 +64,9 @@ public class Chat extends ContextHandler {
             try {
                 JSONObject json = this.readBodyAsJSONObject(request);
                 channelCode = json.has("channel") ? json.getString("channel") : json.getString("code");
+                if (channelCode.trim().isEmpty()) {
+                    throw new IllegalArgumentException("Empty channel");
+                }
                 content = json.getString("content");
 
                 if (json.has("unit")) {
@@ -73,9 +76,6 @@ public class Chat extends ContextHandler {
                 pattern = json.optString("pattern", Consts.PATTERN_CHAT);
                 if (ModelConfig.GENERATING_IMAGE_UNIT.equalsIgnoreCase(unit.trim())
                         && Consts.PATTERN_CHAT.equalsIgnoreCase(pattern)) {
-                    if (channelCode.trim().isEmpty()) {
-                        throw new IllegalArgumentException("Empty channel");
-                    }
                     imageInput = new TextToImageInput(json);
                 } else if (json.has("option")) {
                     option = new GeneratingOption(json.getJSONObject("option"));

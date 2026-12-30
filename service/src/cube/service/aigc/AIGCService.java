@@ -1828,7 +1828,7 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
      * @param participant 参与方名称。
      * @param channelCode 频道码。
      * @param language    语言。
-     * @return 令牌无效时返回 {@code null}。
+     * @return 令牌无效或指定频道属于其他用户时返回 {@code null}。
      */
     public AIGCChannel createChannel(String token, String participant, String channelCode, Language language) {
         return this.channelManager.create(token, participant, channelCode, language);
@@ -1841,10 +1841,15 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
      * @param participant 参与方名称。
      * @param channelCode 频道码。
      * @param language    语言。
-     * @return 返回新创建的频道。
+     * @return 返回新建或已有的同一用户频道。属于其他用户时返回 {@code null}。
      */
     public AIGCChannel createChannel(AuthToken authToken, String participant, String channelCode, Language language) {
         return this.channelManager.create(authToken, participant, channelCode, language);
+    }
+
+    /** 按业务请求提交的频道码创建或复用当前用户的频道。 */
+    public AIGCChannel getOrCreateChannel(AuthToken caller, String channelCode, Language language) {
+        return this.channelManager.getOrCreate(caller, channelCode, language);
     }
 
     /**
@@ -2340,7 +2345,7 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
         if (deadline != 0 && deadline <= System.currentTimeMillis()) {
             return AIGCStateCode.Timeout;
         }
-        if (channelCode.trim().isEmpty()) {
+        if (channelCode == null || channelCode.trim().isEmpty()) {
             return AIGCStateCode.InvalidParameter;
         }
         boolean stream = input.isStreamRequest();
@@ -2357,25 +2362,16 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
                 return AIGCStateCode.InvalidParameter;
             }
         }
+        final AuthToken caller = this.getToken(tokenCode);
         final UsageContext visitor;
         try {
-            visitor = UsageContext.visitor(this.getToken(tokenCode), "AIGC", "");
+            visitor = UsageContext.visitor(caller, "AIGC", "");
         } catch (IllegalArgumentException invalidToken) {
             return AIGCStateCode.NoToken;
         }
 
-        // 获取频道
-        AIGCChannel channel = this.channelManager.get(channelCode);
-        if (null == channel) {
-            Logger.d(AIGCService.class, "#executeMultimodal - Can NOT find channel, create new channel: " + channelCode);
-            // 创建频道
-            channel = this.createChannel(tokenCode, "User-" + channelCode, channelCode, Language.Chinese);
-        }
-        if (channel == null) {
-            return AIGCStateCode.NoToken;
-        }
-
         // 流控制必须回到生成 streamId 的单元，不能重新按能力名调度。
+        AIGCChannel channel;
         AIGCUnit unit;
         if (input.isStreamControl()) {
             String streamId = input.option.optString("streamId", "").trim();
@@ -2393,6 +2389,7 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
                 return AIGCStateCode.NotFound;
             }
             unit = streamMeta.unit;
+            channel = ((MultimodalUnitMeta) streamMeta).getChannel();
             TalkContext context = unit.getContext();
             if (context == null || !context.isValid() || unit.isRetired()) {
                 Logger.w(AIGCService.class, "#executeMultimodal - Stream unit is unavailable: " + streamId);
@@ -2401,6 +2398,11 @@ public class AIGCService extends AbstractModule implements Generatable, Completi
             input.unit = unit.getCapability().getName();
         } else {
             unit = this.selectUnitByName(input.unit);
+            try {
+                channel = this.getOrCreateChannel(caller, channelCode, Language.Chinese);
+            } catch (ChannelManager.ChannelAccessException denied) {
+                return denied.state;
+            }
         }
         if (null == unit) {
             Logger.w(AIGCService.class, "#executeMultimodal - No task unit setup in server: " + input.unit);
